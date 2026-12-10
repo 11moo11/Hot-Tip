@@ -59,9 +59,9 @@ ok("tooltip wider than the view does not produce NaN", Number.isFinite(p.left) &
 
 // buildGlanceData
 const principal = { fake: "principal" };
-const g = buildGlanceData("https://example.com/?q=x", { x: 300, y: 250, w: 900, h: 400 }, { left: 100, top: 80 }, principal);
-ok("glance position is relative to the tab panels", g.clientX === 200 && g.clientY === 170);
-ok("glance origin size is capped", g.width === 400 && g.height === 120);
+const g = buildGlanceData("https://example.com/?q=x", { x: 300, y: 250, w: 100, h: 20 }, { left: 100, top: 80 }, principal);
+ok("glance origin is the selection centre, relative to the browser", g.clientX === 250 && g.clientY === 180);
+ok("glance size is 0 so Zen skips its element snapshot", g.width === 0 && g.height === 0);
 ok("glance data carries url and principal", g.url === "https://example.com/?q=x" && g.triggeringPrincipal === principal);
 
 process.exit(failed ? 1 : 0);

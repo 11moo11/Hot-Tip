@@ -4,7 +4,7 @@
   "description": "Select text on a page and a small tooltip pops up with Search and Copy. Search opens your default search engine in Glance.",
   "homepage": "https://github.com/11moo11/Hot-Tip",
   "author": "11moo11",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "createdAt": "2026-12-10",
   "readme": "https://raw.githubusercontent.com/11moo11/Hot-Tip/main/README.md",
   "tags": ["search", "glance", "selection", "productivity"],

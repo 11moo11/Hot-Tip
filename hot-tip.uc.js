@@ -115,15 +115,17 @@
     return { left, top, below, arrowX };
   }
 
-  // Data for gZenGlanceManager.openGlance. Glance animates out of the given rect, which Zen expects relative to
-  // the tab panels, so subtract their origin. Size is capped so a huge selection doesn't make a huge origin box.
-  function buildGlanceData(url, anchor, panels, principal) {
+  // Data for gZenGlanceManager.openGlance. Zen measures the origin point in the content viewport (the browser
+  // element's own origin), so subtract the browser's top-left from the selection's centre. Width and height are
+  // deliberately 0: with a size Zen takes a snapshot of that rect (built for link elements), and if that fails the
+  // Glance never opens. With 0 it just animates out of the point, like Zen's own "search in Glance".
+  function buildGlanceData(url, anchor, browserRect, principal) {
     return {
       url,
-      clientX: anchor.x - panels.left,
-      clientY: anchor.y - panels.top,
-      width: Math.min(anchor.w, 400),
-      height: Math.min(anchor.h, 120),
+      clientX: anchor.x + anchor.w / 2 - browserRect.left,
+      clientY: anchor.y + anchor.h / 2 - browserRect.top,
+      width: 0,
+      height: 0,
       triggeringPrincipal: principal
     };
   }
@@ -320,7 +322,11 @@
 
   function onTipClick(e) {
     const btn = e.target.closest && e.target.closest("[hot-tip-action]");
-    if (!btn || !current) return;
+    if (!btn) return;
+    if (!current) {
+      log("click ignored: tooltip no longer has a selection", true);
+      return;
+    }
     const action = btn.getAttribute("hot-tip-action");
     const { text, anchor } = current;
     if (action === "copy") {
@@ -353,7 +359,7 @@
     }
     if (!engine) return null;
     const submission = engine.getSubmission(query);
-    log("engine: " + engine.name + (isPrivate ? " (private window)" : ""));
+    log("engine: " + engine.name + (isPrivate ? " (private window)" : ""), true);
     return submission && submission.uri ? submission.uri.spec : null;
   }
 
@@ -374,16 +380,34 @@
       log("no search URL for the default engine", true);
       return;
     }
-    log("search: " + url);
+    log("search: " + url, true);
 
     const glance = window.gZenGlanceManager;
     if (glance && typeof glance.openGlance === "function") {
       try {
-        const panels = gBrowser.tabpanels.getBoundingClientRect();
-        const data = buildGlanceData(url, anchor, panels, Services.scriptSecurityManager.getSystemPrincipal());
-        await glance.openGlance(data);
-        log("opened in Glance");
-        return;
+        const br = gBrowser.selectedBrowser.getBoundingClientRect();
+        const data = buildGlanceData(url, anchor, br, Services.scriptSecurityManager.getSystemPrincipal());
+        // With no size Zen merges in its "last link click" data over ours, so set that to our point.
+        glance.lastLinkClickData = { clientX: data.clientX, clientY: data.clientY, width: 0, height: 0 };
+        log("calling openGlance at " + Math.round(data.clientX) + "," + Math.round(data.clientY), true);
+        const result = await Promise.race([
+          Promise.resolve(glance.openGlance(data)),
+          new Promise((resolve) => setTimeout(() => resolve("timeout"), 5000))
+        ]);
+        if (result === "timeout") {
+          log("openGlance did not finish within 5s (Glance may still be opening)", true);
+          return;
+        }
+        if (result) {
+          log("opened in Glance", true);
+          return;
+        }
+        // null: Zen declined. When the tab bar is hidden Zen opens a normal tab itself, so don't open a second one.
+        if (window.gZenVerticalTabsManager && window.gZenVerticalTabsManager.hidesTabsToolbar) {
+          log("Zen opened the link in a tab itself (tab bar hidden)", true);
+          return;
+        }
+        log("openGlance returned nothing", true);
       } catch (e) {
         log("Glance failed: " + e, true);
       }
@@ -391,7 +415,7 @@
       log("gZenGlanceManager not available", true);
     }
     if (pref("fallbackToTab")) {
-      log("falling back to a new tab");
+      log("falling back to a new tab", true);
       openInTab(url);
     }
   }
