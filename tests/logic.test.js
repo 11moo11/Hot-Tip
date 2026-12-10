@@ -15,9 +15,9 @@ function block(name) {
 }
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, labelFor } = new Function(
+const { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, labelFor, parseBinding, bindingMatches } = new Function(
   "clamp",
-  block("logic") + "\nreturn { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, labelFor };"
+  block("logic") + "\nreturn { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, labelFor, parseBinding, bindingMatches };"
 )(clamp);
 
 let failed = 0;
@@ -70,10 +70,24 @@ ok("junk ids are dropped", parseIds("ok, bad!id, <x>, fine.1").join("|") === "ok
 ok("empty/null give no ids", parseIds("").length === 0 && parseIds(null).length === 0);
 ok("quick pins come first, typed ones after", pinnedList(["context-selectall"], "context-cut").join("|") === "context-selectall|context-cut");
 ok("duplicates are removed", pinnedList(["context-cut"], "context-cut, context-cut").length === 1);
-ok("built-in Search and Copy are never added twice", pinnedList([], "context-copy, context-searchselect, context-cut").join("|") === "context-cut");
+ok("Search and Copy are ordinary pins and dedupe like any other", pinnedList(["context-searchselect", "context-copy"], "context-copy, context-cut").join("|") === "context-searchselect|context-copy|context-cut");
+ok("Search and Copy have friendly labels", labelFor("context-searchselect", null) === "Search" && labelFor("context-copy", null) === "Copy");
 ok("saved label wins", labelFor("context-selectall", { "context-selectall": "Pick all" }) === "Pick all");
 ok("known label used", labelFor("context-selectall", {}) === "Select All");
 ok("unknown id gets a readable label", labelFor("context-foo-bar", null) === "Foo bar");
 ok("long labels are shortened", labelFor("x", { x: "A".repeat(40) }).length === 24);
+
+// hold-key binding
+const st = (mods, keys) => ({ mods: Object.assign({ alt: false, ctrl: false, meta: false, shift: false }, mods), keys: keys || [] });
+ok("an empty binding always matches", bindingMatches(parseBinding(""), st({})) && bindingMatches(parseBinding(null), st({})));
+ok("alt needs alt held", bindingMatches(parseBinding("alt"), st({ alt: true })) && !bindingMatches(parseBinding("alt"), st({})));
+ok("'option' and 'opt' mean alt", parseBinding("Option").mods.alt && parseBinding("opt").mods.alt);
+ok("cmd/command/meta mean meta", parseBinding("cmd").mods.meta && parseBinding("Command").mods.meta && parseBinding("meta").mods.meta);
+ok("combos need every part", !bindingMatches(parseBinding("ctrl+shift"), st({ ctrl: true })) && bindingMatches(parseBinding("ctrl + shift"), st({ ctrl: true, shift: true })));
+ok("extra held modifiers are fine", bindingMatches(parseBinding("alt"), st({ alt: true, shift: true })));
+ok("a plain key must be held", bindingMatches(parseBinding("z"), st({}, ["z"])) && !bindingMatches(parseBinding("z"), st({}, ["x"])));
+ok("modifier plus key", bindingMatches(parseBinding("alt+z"), st({ alt: true }, ["z"])) && !bindingMatches(parseBinding("alt+z"), st({ alt: true })));
+ok("'space' means the space key", parseBinding("space").keys[0] === " ");
+ok("missing state never matches a real binding", !bindingMatches(parseBinding("alt"), undefined));
 
 process.exit(failed ? 1 : 0);

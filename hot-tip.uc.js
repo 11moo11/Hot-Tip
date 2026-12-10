@@ -14,12 +14,12 @@
   const DEFAULTS = {
     debug: false,       // verbose logging to the Browser Console and a log file on the Desktop
     logToFile: true,    // with debug on: also write HotTip_log.txt on the Desktop
-    enabled: true,      // master switch
-    showCopy: true,     // show the Copy button
     minLength: 2,       // characters; shorter selections get no tooltip
     maxLength: 500,     // characters; longer selections get no tooltip
     fallbackToTab: true, // open a normal tab if Glance can't be used
-    // Quick pins for common right-click items (each maps to a menu item id in FLAG_ITEMS below).
+    // Hot Tips: the buttons on the tooltip. Each maps to a right-click menu item id in FLAG_ITEMS below.
+    pinSearch: true,
+    pinCopy: true,
     pinSelectAll: false,
     pinTranslate: false,
     pinLookUp: false,
@@ -31,6 +31,8 @@
     pinScreenshot: false,
   };
   const FLAG_ITEMS = {
+    pinSearch: "context-searchselect",
+    pinCopy: "context-copy",
     pinSelectAll: "context-selectall",
     pinTranslate: "context-translate-selection",
     pinLookUp: "context-look-up",
@@ -42,9 +44,11 @@
     pinScreenshot: "context-take-screenshot",
   };
 
-  // Free-form pins live in their own namespace (the settings validator only knows booleans and integers under
-  // PREF_ROOT): "ids" is the comma-separated list of right-click menu item ids typed on the settings page.
+  // Text settings live in their own namespaces (the settings validator only knows booleans and integers under
+  // PREF_ROOT). zen.hottip-pins.ids: comma-separated right-click menu item ids typed on the settings page.
+  // zen.hottip-text.holdKey: the key(s) to hold while selecting, empty = always show.
   const PINS_ROOT = "zen.hottip-pins.";
+  const TEXT_ROOT = "zen.hottip-text.";
 
   const P = Services.prefs;
 
@@ -62,15 +66,13 @@
   (function registerPinDefaults() {
     const branch = P.getDefaultBranch("");
     try { branch.setStringPref(PINS_ROOT + "ids", ""); } catch (e) {}
+    try { branch.setStringPref(TEXT_ROOT + "holdKey", ""); } catch (e) {}
   })();
-  function strPref(name, def) {
+  function strPref(name, def, root) {
     try {
-      if (P.getPrefType(PINS_ROOT + name) === P.PREF_STRING) return P.getStringPref(PINS_ROOT + name);
+      if (P.getPrefType((root || PINS_ROOT) + name) === P.PREF_STRING) return P.getStringPref((root || PINS_ROOT) + name);
     } catch (e) {}
     return def === undefined ? "" : def;
-  }
-  function setStrPref(name, value) {
-    try { P.setStringPref(PINS_ROOT + name, value); } catch (e) { log("could not save " + name + ": " + e, true); }
   }
 
   // Read a setting; tolerant of the pref having been stored as another type; falls back to the default.
@@ -170,9 +172,10 @@
   }
 
   // ---- Pinned right-click items ----
-  // Search and Copy are built in; everything else comes from the pinned list.
-  const BUILTIN_IDS = ["context-searchselect", "context-copy"];
+  // Search and Copy are just the first two Hot Tips (on by default); the rest come from the same list.
   const KNOWN_LABELS = {
+    "context-searchselect": "Search",
+    "context-copy": "Copy",
     "context-selectall": "Select All",
     "context-translate-selection": "Translate",
     "context-look-up": "Look Up",
@@ -191,13 +194,37 @@
       .filter((x) => /^[A-Za-z0-9_.:-]+$/.test(x));
   }
 
-  // Quick-pin ids first, then typed ones; no duplicates, no built-ins.
+  // Quick-pick ids first, then typed ones; no duplicates.
   function pinnedList(flagIds, text) {
     const out = [];
     for (const id of [...flagIds, ...parseIds(text)]) {
-      if (!BUILTIN_IDS.includes(id) && !out.includes(id)) out.push(id);
+      if (!out.includes(id)) out.push(id);
     }
     return out;
+  }
+
+  // "alt", "ctrl+shift", "cmd", "alt+z" ... -> { mods: {alt, ctrl, meta, shift}, keys: [other keys] }.
+  function parseBinding(text) {
+    const mods = { alt: false, ctrl: false, meta: false, shift: false };
+    const keys = [];
+    for (const t of String(text == null ? "" : text).toLowerCase().split(/[\s+,]+/)) {
+      if (!t) continue;
+      if (["alt", "option", "opt"].includes(t)) mods.alt = true;
+      else if (["ctrl", "control"].includes(t)) mods.ctrl = true;
+      else if (["meta", "cmd", "command", "super", "win", "windows"].includes(t)) mods.meta = true;
+      else if (t === "shift") mods.shift = true;
+      else keys.push(t === "space" ? " " : t);
+    }
+    return { mods, keys };
+  }
+
+  // Is everything the binding asks for held? Extra keys being held don't matter; an empty binding always matches.
+  function bindingMatches(binding, state) {
+    const m = (state && state.mods) || {};
+    const k = (state && state.keys) || [];
+    for (const name of Object.keys(binding.mods)) if (binding.mods[name] && !m[name]) return false;
+    for (const key of binding.keys) if (!k.includes(key)) return false;
+    return true;
   }
 
   // Button text for a pinned id: a label saved at pin time, else a known name, else made from the id.
@@ -220,6 +247,7 @@
     const MSG_CLEAR = "hottip:clear";
     let shown = false;
     let timer = null;
+    const held = new Set(); // keys currently down (lower-case e.key), for the "hold a key" setting
     let ctx = null; // the last reported selection: { win, el, x, y } so a context menu can be opened on it
 
     // The frame the event happened in (so selections inside same-process iframes work too).
@@ -275,6 +303,8 @@
 
     function report(e) {
       if (timer) content.clearTimeout(timer);
+      const mods = { alt: !!e.altKey, ctrl: !!e.ctrlKey, meta: !!e.metaKey, shift: !!e.shiftKey };
+      const keys = Array.from(held);
       // Let the browser finish updating the selection (double and triple clicks) before reading it.
       timer = content.setTimeout(() => {
         timer = null;
@@ -284,6 +314,8 @@
         } catch (err) {}
         if (info) {
           shown = true;
+          info.mods = mods;
+          info.keys = keys;
           sendAsyncMessage(MSG_SEL, info);
         } else if (shown) {
           shown = false;
@@ -323,6 +355,10 @@
       }
     });
 
+    addEventListener("keydown", (e) => { held.add(String(e.key).toLowerCase()); }, true);
+    addEventListener("keyup", (e) => { held.delete(String(e.key).toLowerCase()); }, true);
+    addEventListener("blur", () => held.clear(), true);
+
     const MODS = ["Shift", "Control", "Alt", "Meta", "OS", "CapsLock"];
     addEventListener("mouseup", (e) => { if (e.button === 0) report(e); }, true);
     addEventListener("keyup", (e) => {
@@ -349,23 +385,25 @@
     return el;
   }
 
-  function button(action, label, withIcon) {
-    const b = h("div", "hot-tip-btn", { "hot-tip-action": action, role: "button" });
-    if (withIcon) b.appendChild(h("span", "hot-tip-icon"));
+  function button(id, label) {
+    const b = h("div", "hot-tip-btn", { "hot-tip-action": "item:" + id, role: "button" });
+    if (id === "context-searchselect" || id === "context-copy") b.appendChild(h("span", "hot-tip-icon"));
     const l = h("span", "hot-tip-label");
     l.textContent = label;
     b.appendChild(l);
     return b;
   }
 
-  // The pinned right-click items, as [{ id, label }].
+  // The Hot Tips (tooltip buttons), as [{ id, label }]: quick-pick checkboxes first, then typed ids.
   function pinnedItems() {
     const flagIds = Object.entries(FLAG_ITEMS).filter(([k]) => pref(k)).map(([, id]) => id);
     return pinnedList(flagIds, strPref("ids")).map((id) => ({ id, label: labelFor(id, null) }));
   }
 
-  // Rebuilt on every show, so settings changes (and new pins) apply immediately.
+  // Rebuilt on every show, so settings changes apply immediately. Null when there is nothing to show.
   function ensureTip() {
+    const items = pinnedItems();
+    if (!items.length) return null;
     if (!tip || !tip.isConnected) {
       tip = h("div", null, { id: TIP_ID, role: "toolbar" });
       // Keep the page's selection and focus: don't let a press on the tooltip take them.
@@ -374,12 +412,9 @@
       document.documentElement.appendChild(tip);
     }
     tip.textContent = "";
-    const buttons = [button("search", "Search", true)];
-    if (pref("showCopy")) buttons.push(button("copy", "Copy", true));
-    for (const it of pinnedItems()) buttons.push(button("item:" + it.id, it.label, false));
-    buttons.forEach((btn, i) => {
+    items.forEach((it, i) => {
       if (i) tip.appendChild(h("div", "hot-tip-sep"));
-      tip.appendChild(btn);
+      tip.appendChild(button(it.id, it.label));
     });
     tip.appendChild(h("div", "hot-tip-arrow"));
     return tip;
@@ -402,6 +437,10 @@
     const anchor = { x: br.left + rect.x * zoom, y: br.top + rect.y * zoom, w: rect.w * zoom, h: rect.h * zoom };
 
     const t = ensureTip();
+    if (!t) {
+      log("no Hot Tips are enabled, nothing to show");
+      return;
+    }
 
     // Measure while invisible, then place.
     t.removeAttribute("hot-tip-visible");
@@ -419,9 +458,13 @@
   }
 
   function onSelection(msg) {
-    if (!pref("enabled")) return;
     if (msg.target !== gBrowser.selectedBrowser) return; // background tab
     const { text, rect } = msg.data || {};
+    if (!bindingMatches(parseBinding(strPref("holdKey", "", TEXT_ROOT)), msg.data)) {
+      log("skip: the hold key (" + strPref("holdKey", "", TEXT_ROOT) + ") was not held");
+      hideTip("hold key not held");
+      return;
+    }
     if (!isShowable(text, pref("minLength"), pref("maxLength"))) {
       log("skip: selection of " + cleanQuery(text).length + " chars is outside " + pref("minLength") + ".." + pref("maxLength"));
       hideTip("not showable");
@@ -442,8 +485,11 @@
       return;
     }
     const action = btn.getAttribute("hot-tip-action");
+    if (!action.startsWith("item:")) return;
+    const id = action.slice(5);
     const { text, anchor } = current;
-    if (action === "copy") {
+    if (id === "context-copy") {
+      // Copy goes straight to the clipboard (more reliable than a menu command for plain selections).
       try {
         Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(text);
         log("copied " + text.length + " chars");
@@ -453,11 +499,10 @@
       btn.querySelector(".hot-tip-label").textContent = "Copied";
       current = null;
       hideTimer = setTimeout(() => hideTip("after copy"), 700);
-    } else if (action === "search") {
+    } else if (id === "context-searchselect") {
       hideTip("search clicked");
       search(text, anchor);
-    } else if (action.startsWith("item:")) {
-      const id = action.slice(5);
+    } else {
       current = null; // one press, one run
       runMenuItem(id).then((ok) => {
         if (ok) return hideTip("ran " + id);

@@ -11,16 +11,11 @@
     "margin": "16px 0 8px 0"
   },
   {
-    "type": "checkbox",
-    "property": "zen.hottip.enabled",
-    "label": "Show the tooltip when text is selected",
-    "defaultValue": true
-  },
-  {
-    "type": "checkbox",
-    "property": "zen.hottip.showCopy",
-    "label": "Show the Copy button",
-    "defaultValue": true
+    "type": "string",
+    "property": "zen.hottip-text.holdKey",
+    "label": "Hold this key while selecting to show the tooltip (empty = always show). Examples: alt, ctrl+shift, cmd",
+    "defaultValue": "",
+    "placeholder": "e.g. alt"
   },
   {
     "type": "dropdown",
@@ -87,13 +82,25 @@
   },
   {
     "type": "separator",
-    "label": "Pinned right-click items",
+    "label": "Hot Tips",
     "margin": "16px 0 8px 0"
   },
   {
     "type": "text",
-    "label": "Add any right-click menu action to the tooltip. Quick picks:",
+    "label": "The buttons on the tooltip. Tick any right-click action to add it.",
     "margin": "0 0 4px 0"
+  },
+  {
+    "type": "checkbox",
+    "property": "zen.hottip.pinSearch",
+    "label": "Search (default search engine, in Glance)",
+    "defaultValue": true
+  },
+  {
+    "type": "checkbox",
+    "property": "zen.hottip.pinCopy",
+    "label": "Copy",
+    "defaultValue": true
   },
   {
     "type": "checkbox",

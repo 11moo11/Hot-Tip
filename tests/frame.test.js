@@ -23,12 +23,12 @@ function run(scenario) {
   const g = {
     content: win,
     sendAsyncMessage: (n, d) => sent.push([n, d]),
-    addEventListener: (n, f) => { handlers[n] = f; },
+    addEventListener: (n, f) => { (handlers[n] = handlers[n] || []).push(f); },
     addMessageListener: (n, f) => { listeners[n] = f; },
   };
   new Function("content", "sendAsyncMessage", "addEventListener", "addMessageListener", fnSrc + "\nframeScript();")(
     g.content, g.sendAsyncMessage, g.addEventListener, g.addMessageListener);
-  const fire = (name, ev) => { handlers[name](Object.assign({ target: { ownerGlobal: win } }, ev)); };
+  const fire = (name, ev) => { for (const fn of handlers[name]) fn(Object.assign({ target: { ownerGlobal: win } }, ev)); };
   const flush = () => { while (timers.length) { const f = timers.shift(); if (f) f(); } };
   return { sent, fire, flush, win, listeners };
 }
@@ -104,6 +104,25 @@ ok("mousedown cancels a pending report", t.sent.length === 2);
   const ev = events[0];
   ok("a contextmenu event is dispatched on the selection's element", events.length === 1 && ev.type === "contextmenu" && ev.button === 2 && ev.bubbles);
   ok("its point is the selection centre, with screen coords", ev.clientX === 50 && ev.clientY === 28 && ev.screenX === 150 && ev.screenY === 78);
+}
+
+// 10. modifier and held-key state travels with the report
+{
+  t = run({ win: { getSelection: () => sel("held", { x: 1, y: 1, w: 5, h: 5 }) } });
+  t.fire("keydown", { key: "Z", shiftKey: false });
+  t.fire("mouseup", { button: 0, altKey: true }); t.flush();
+  const d = t.sent.find((m) => m[0] === "hottip:selection")[1];
+  ok("report carries the modifier state", d.mods.alt === true && d.mods.ctrl === false);
+  ok("report carries held keys (lower-cased)", d.keys.includes("z"));
+  t.fire("keyup", { key: "z" });
+  t.fire("mousedown", {});
+  t.fire("mouseup", { button: 0 }); t.flush();
+  const d2 = t.sent.filter((m) => m[0] === "hottip:selection").pop()[1];
+  ok("a released key is no longer reported", !d2.keys.includes("z"));
+  t.fire("keydown", { key: "q" }); t.fire("blur", {});
+  t.fire("mouseup", { button: 0 }); t.flush();
+  const d3 = t.sent.filter((m) => m[0] === "hottip:selection").pop()[1];
+  ok("losing focus forgets held keys", d3.keys.length === 0);
 }
 
 process.exit(failed ? 1 : 0);
