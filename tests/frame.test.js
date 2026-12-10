@@ -1,0 +1,91 @@
+// Runs the content-side frame script against a mocked page:  node tests/frame.test.js
+const fs = require("fs");
+const path = require("path");
+const src = fs.readFileSync(path.join(__dirname, "..", "hot-tip.uc.js"), "utf8");
+const a = src.indexOf("function frameScript()");
+const b = src.indexOf("// ---- The mod");
+const fnSrc = src.slice(a, b);
+
+let failed = 0;
+const ok = (l, c) => { console.log((c ? "PASS" : "FAIL") + "  " + l); if (!c) failed++; };
+
+function run(scenario) {
+  const sent = [];
+  const handlers = {};
+  const timers = [];
+  const content = {
+    setTimeout: (f) => { timers.push(f); return timers.length; },
+    clearTimeout: (id) => { timers[id - 1] = null; },
+  };
+  const win = Object.assign(content, scenario.win);
+  win.top = win; win.document = scenario.doc || { activeElement: null };
+  const g = {
+    content: win,
+    sendAsyncMessage: (n, d) => sent.push([n, d]),
+    addEventListener: (n, f) => { handlers[n] = f; },
+  };
+  new Function("content", "sendAsyncMessage", "addEventListener", fnSrc + "\nframeScript();")(
+    g.content, g.sendAsyncMessage, g.addEventListener);
+  const fire = (name, ev) => { handlers[name](Object.assign({ target: { ownerGlobal: win } }, ev)); };
+  const flush = () => { while (timers.length) { const f = timers.shift(); if (f) f(); } };
+  return { sent, fire, flush, win };
+}
+
+const sel = (text, r) => ({
+  isCollapsed: false, rangeCount: 1, toString: () => text,
+  getRangeAt: () => ({ getBoundingClientRect: () => ({ left: r.x, top: r.y, width: r.w, height: r.h }) }),
+});
+
+// 1. a selection after mouseup is reported
+let t = run({ win: { getSelection: () => sel("hello world", { x: 10, y: 20, w: 80, h: 16 }) } });
+t.fire("mouseup", { button: 0 }); t.flush();
+ok("mouseup with a selection reports text and rect",
+  t.sent.length === 1 && t.sent[0][0] === "hottip:selection" && t.sent[0][1].text === "hello world" && t.sent[0][1].rect.x === 10);
+
+// 2. clicking clears
+t.fire("mousedown", {});
+ok("mousedown after showing sends clear", t.sent.length === 2 && t.sent[1][0] === "hottip:clear");
+t.fire("mousedown", {});
+ok("a second mousedown does not repeat the clear", t.sent.length === 2);
+
+// 3. right-click does nothing
+t = run({ win: { getSelection: () => sel("x", { x: 0, y: 0, w: 1, h: 1 }) } });
+t.fire("mouseup", { button: 2 }); t.flush();
+ok("right button mouseup is ignored", t.sent.length === 0);
+
+// 4. no selection -> nothing
+t = run({ win: { getSelection: () => ({ isCollapsed: true, rangeCount: 0 }) } });
+t.fire("mouseup", { button: 0 }); t.flush();
+ok("collapsed selection reports nothing", t.sent.length === 0);
+
+// 5. text field selection
+const input = { localName: "input", type: "text", value: "abcdef", selectionStart: 1, selectionEnd: 4,
+  getBoundingClientRect: () => ({ left: 5, top: 6, width: 100, height: 20 }) };
+t = run({ doc: { activeElement: input }, win: { getSelection: () => ({ isCollapsed: true, rangeCount: 0 }) } });
+t.fire("mouseup", { button: 0 }); t.flush();
+ok("selection inside an input is read from the field", t.sent.length === 1 && t.sent[0][1].text === "bcd");
+
+// 6. password fields never report
+const pw = Object.assign({}, input, { type: "password" });
+t = run({ doc: { activeElement: pw }, win: { getSelection: () => sel("secret", { x: 0, y: 0, w: 1, h: 1 }) } });
+t.fire("mouseup", { button: 0 }); t.flush();
+ok("password field selection is never reported", t.sent.length === 0);
+
+// 7. keyboard selection and modifier-only keys
+t = run({ win: { getSelection: () => sel("kb", { x: 1, y: 1, w: 5, h: 5 }) } });
+t.fire("keyup", { shiftKey: true, key: "ArrowRight" }); t.flush();
+ok("shift+arrow keyup reports", t.sent.length === 1);
+t.fire("keydown", { key: "Shift", shiftKey: true });
+ok("pressing Shift alone does not clear", t.sent.length === 1);
+t.fire("keydown", { key: "x" });
+ok("typing a character clears", t.sent.length === 2 && t.sent[1][0] === "hottip:clear");
+
+// 8. scroll clears; a pending report is cancelled
+t = run({ win: { getSelection: () => sel("s", { x: 1, y: 1, w: 5, h: 5 }) } });
+t.fire("mouseup", { button: 0 }); t.flush();
+t.fire("scroll", {});
+ok("scroll clears the tooltip", t.sent.length === 2 && t.sent[1][0] === "hottip:clear");
+t.fire("mouseup", { button: 0 }); t.fire("mousedown", {}); t.flush();
+ok("mousedown cancels a pending report", t.sent.length === 2);
+
+process.exit(failed ? 1 : 0);

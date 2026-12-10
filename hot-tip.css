@@ -1,0 +1,81 @@
+/* Hot Tip: selection tooltip (lives in the browser chrome, above web content). */
+#hot-tip-tooltip {
+  position: fixed;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(40, 40, 44, 0.97);
+  color: #f2f2f5;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  font: 13px/1 system-ui, sans-serif;
+  user-select: none;
+  -moz-user-focus: ignore;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(4px) scale(0.97);
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+#hot-tip-tooltip[hot-tip-below] { transform: translateY(-4px) scale(0.97); }
+#hot-tip-tooltip[hot-tip-visible] {
+  opacity: 1;
+  pointer-events: auto;
+  transform: none;
+}
+
+#hot-tip-tooltip .hot-tip-btn {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+#hot-tip-tooltip .hot-tip-btn:hover { background: rgba(255, 255, 255, 0.1); }
+#hot-tip-tooltip .hot-tip-btn:active { background: rgba(255, 255, 255, 0.16); }
+
+#hot-tip-tooltip .hot-tip-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  background: center / contain no-repeat;
+  fill: currentColor;
+  opacity: 0.8;
+  -moz-context-properties: fill, stroke;
+}
+#hot-tip-tooltip [hot-tip-action="search"] .hot-tip-icon {
+  background-image: url("chrome://global/skin/icons/search-glass.svg");
+}
+#hot-tip-tooltip [hot-tip-action="copy"] .hot-tip-icon {
+  background-image: url("chrome://global/skin/icons/edit-copy.svg");
+}
+
+#hot-tip-tooltip .hot-tip-sep {
+  width: 1px;
+  align-self: stretch;
+  margin: 6px 2px;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+/* Little pointer towards the selection; --hot-tip-arrow-x is set from the script. */
+#hot-tip-tooltip .hot-tip-arrow {
+  position: absolute;
+  left: var(--hot-tip-arrow-x, 50%);
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  background: rgba(40, 40, 44, 0.97);
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  transform: rotate(45deg);
+}
+#hot-tip-tooltip[hot-tip-below] .hot-tip-arrow {
+  bottom: auto;
+  top: -6px;
+  transform: rotate(225deg);
+}
