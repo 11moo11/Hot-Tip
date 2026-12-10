@@ -30,10 +30,22 @@
     "defaultValue": 2,
     "placeholder": false,
     "options": [
-      { "label": "1", "value": 1 },
-      { "label": "2", "value": 2 },
-      { "label": "3", "value": 3 },
-      { "label": "5", "value": 5 }
+      {
+        "label": "1",
+        "value": 1
+      },
+      {
+        "label": "2",
+        "value": 2
+      },
+      {
+        "label": "3",
+        "value": 3
+      },
+      {
+        "label": "5",
+        "value": 5
+      }
     ]
   },
   {
@@ -44,10 +56,22 @@
     "defaultValue": 500,
     "placeholder": false,
     "options": [
-      { "label": "200", "value": 200 },
-      { "label": "500", "value": 500 },
-      { "label": "1000", "value": 1000 },
-      { "label": "5000", "value": 5000 }
+      {
+        "label": "200",
+        "value": 200
+      },
+      {
+        "label": "500",
+        "value": 500
+      },
+      {
+        "label": "1000",
+        "value": 1000
+      },
+      {
+        "label": "5000",
+        "value": 5000
+      }
     ]
   },
   {
@@ -60,6 +84,54 @@
     "property": "zen.hottip.fallbackToTab",
     "label": "If Glance is unavailable, open the search in a new tab instead",
     "defaultValue": true
+  },
+  {
+    "type": "separator",
+    "label": "Pinned right-click items",
+    "margin": "16px 0 8px 0"
+  },
+  {
+    "type": "text",
+    "label": "Add any right-click menu action to the tooltip. Quick picks:",
+    "margin": "0 0 4px 0"
+  },
+  {
+    "type": "checkbox",
+    "property": "zen.hottip.pinSelectAll",
+    "label": "Select All",
+    "defaultValue": false
+  },
+  {
+    "type": "checkbox",
+    "property": "zen.hottip.pinTranslate",
+    "label": "Translate selection",
+    "defaultValue": false
+  },
+  {
+    "type": "checkbox",
+    "property": "zen.hottip.pinLookUp",
+    "label": "Look Up in dictionary",
+    "defaultValue": false
+  },
+  {
+    "type": "checkbox",
+    "property": "zen.hottip.pinPrint",
+    "label": "Print Selection",
+    "defaultValue": false
+  },
+  {
+    "type": "checkbox",
+    "property": "zen.hottip.pinPrivateSearch",
+    "label": "Search in a Private Window",
+    "defaultValue": false
+  },
+  {
+    "type": "string",
+    "property": "zen.hottip-pins.ids",
+    "label": "Other items: right-click menu item ids, comma-separated (or use *Pin to Hot Tip* in the right-click menu)",
+    "defaultValue": "",
+    "placeholder": "context-cut, context-viewpartialsource-selection",
+    "margin": "8px 0 0 0"
   },
   {
     "type": "separator",

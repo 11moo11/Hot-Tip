@@ -12,6 +12,7 @@ const ok = (l, c) => { console.log((c ? "PASS" : "FAIL") + "  " + l); if (!c) fa
 function run(scenario) {
   const sent = [];
   const handlers = {};
+  const listeners = {};
   const timers = [];
   const content = {
     setTimeout: (f) => { timers.push(f); return timers.length; },
@@ -23,12 +24,13 @@ function run(scenario) {
     content: win,
     sendAsyncMessage: (n, d) => sent.push([n, d]),
     addEventListener: (n, f) => { handlers[n] = f; },
+    addMessageListener: (n, f) => { listeners[n] = f; },
   };
-  new Function("content", "sendAsyncMessage", "addEventListener", fnSrc + "\nframeScript();")(
-    g.content, g.sendAsyncMessage, g.addEventListener);
+  new Function("content", "sendAsyncMessage", "addEventListener", "addMessageListener", fnSrc + "\nframeScript();")(
+    g.content, g.sendAsyncMessage, g.addEventListener, g.addMessageListener);
   const fire = (name, ev) => { handlers[name](Object.assign({ target: { ownerGlobal: win } }, ev)); };
   const flush = () => { while (timers.length) { const f = timers.shift(); if (f) f(); } };
-  return { sent, fire, flush, win };
+  return { sent, fire, flush, win, listeners };
 }
 
 const sel = (text, r) => ({
@@ -87,5 +89,21 @@ t.fire("scroll", {});
 ok("scroll clears the tooltip", t.sent.length === 2 && t.sent[1][0] === "hottip:clear");
 t.fire("mouseup", { button: 0 }); t.fire("mousedown", {}); t.flush();
 ok("mousedown cancels a pending report", t.sent.length === 2);
+
+// 9. context menu request
+{
+  const events = [];
+  const el = { nodeType: 1, isConnected: true, dispatchEvent: (e) => { events.push(e); return true; } };
+  const w = { MouseEvent: function (type, init) { this.type = type; Object.assign(this, init); }, mozInnerScreenX: 100, mozInnerScreenY: 50,
+    getSelection: () => Object.assign(sel("pick me", { x: 10, y: 20, w: 80, h: 16 }), { focusNode: el }) };
+  t = run({ win: w });
+  t.listeners["hottip:contextmenu"]();
+  ok("context menu request with no selection reports failure", t.sent.length === 1 && t.sent[0][0] === "hottip:ctxfail");
+  t.fire("mouseup", { button: 0 }); t.flush();
+  t.listeners["hottip:contextmenu"]();
+  const ev = events[0];
+  ok("a contextmenu event is dispatched on the selection's element", events.length === 1 && ev.type === "contextmenu" && ev.button === 2 && ev.bubbles);
+  ok("its point is the selection centre, with screen coords", ev.clientX === 50 && ev.clientY === 28 && ev.screenX === 150 && ev.screenY === 78);
+}
 
 process.exit(failed ? 1 : 0);

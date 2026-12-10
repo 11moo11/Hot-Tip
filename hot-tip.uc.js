@@ -19,7 +19,25 @@
     minLength: 2,       // characters; shorter selections get no tooltip
     maxLength: 500,     // characters; longer selections get no tooltip
     fallbackToTab: true, // open a normal tab if Glance can't be used
+    // Quick pins for common right-click items (each maps to a menu item id in FLAG_ITEMS below).
+    pinSelectAll: false,
+    pinTranslate: false,
+    pinLookUp: false,
+    pinPrint: false,
+    pinPrivateSearch: false,
   };
+  const FLAG_ITEMS = {
+    pinSelectAll: "context-selectall",
+    pinTranslate: "context-translate-selection",
+    pinLookUp: "context-look-up",
+    pinPrint: "context-print-selection",
+    pinPrivateSearch: "context-searchselect-private",
+  };
+
+  // Free-form pins live in their own namespace (the settings validator only knows booleans and integers under
+  // PREF_ROOT): "ids" is the comma-separated list of right-click menu item ids typed on the settings page or added
+  // from the "Pin to Hot Tip" right-click submenu; "labels" is a JSON map id -> label saved when pinning.
+  const PINS_ROOT = "zen.hottip-pins.";
 
   const P = Services.prefs;
 
@@ -33,6 +51,21 @@
       } catch (e) {}
     }
   })();
+
+  (function registerPinDefaults() {
+    const branch = P.getDefaultBranch("");
+    try { branch.setStringPref(PINS_ROOT + "ids", ""); } catch (e) {}
+    try { branch.setStringPref(PINS_ROOT + "labels", "{}"); } catch (e) {}
+  })();
+  function strPref(name, def) {
+    try {
+      if (P.getPrefType(PINS_ROOT + name) === P.PREF_STRING) return P.getStringPref(PINS_ROOT + name);
+    } catch (e) {}
+    return def === undefined ? "" : def;
+  }
+  function setStrPref(name, value) {
+    try { P.setStringPref(PINS_ROOT + name, value); } catch (e) { log("could not save " + name + ": " + e, true); }
+  }
 
   // Read a setting; tolerant of the pref having been stored as another type; falls back to the default.
   function pref(name) {
@@ -129,6 +162,54 @@
       triggeringPrincipal: principal
     };
   }
+
+  // ---- Pinned right-click items ----
+  // Search and Copy are built in; everything else comes from the pinned list.
+  const BUILTIN_IDS = ["context-searchselect", "context-copy"];
+  const KNOWN_LABELS = {
+    "context-selectall": "Select All",
+    "context-translate-selection": "Translate",
+    "context-look-up": "Look Up",
+    "context-print-selection": "Print Selection",
+    "context-searchselect-private": "Search Private",
+    "context-cut": "Cut",
+    "context-paste": "Paste",
+    "context-viewpartialsource-selection": "View Selection Source"
+  };
+
+  // Ids typed by a person: separated by commas, spaces, semicolons or new lines; junk is dropped.
+  function parseIds(text) {
+    return String(text == null ? "" : text)
+      .split(/[\s,;]+/)
+      .filter((x) => /^[A-Za-z0-9_.:-]+$/.test(x));
+  }
+
+  // Quick-pin ids first, then typed ones; no duplicates, no built-ins.
+  function pinnedList(flagIds, text) {
+    const out = [];
+    for (const id of [...flagIds, ...parseIds(text)]) {
+      if (!BUILTIN_IDS.includes(id) && !out.includes(id)) out.push(id);
+    }
+    return out;
+  }
+
+  function toggleId(text, id) {
+    const ids = parseIds(text);
+    const i = ids.indexOf(id);
+    if (i >= 0) ids.splice(i, 1);
+    else ids.push(id);
+    return ids.join(", ");
+  }
+
+  // Button text for a pinned id: a label saved at pin time, else a known name, else made from the id.
+  function labelFor(id, saved) {
+    let l = (saved && saved[id]) || KNOWN_LABELS[id];
+    if (!l) {
+      l = id.replace(/^context-/, "").replace(/[-_.:]+/g, " ").trim();
+      l = l.charAt(0).toUpperCase() + l.slice(1);
+    }
+    return l.length > 24 ? l.slice(0, 23) + "\u2026" : l;
+  }
   // </logic>
 
   // ---- Content side -----------------------------------------------------------------------------
@@ -140,6 +221,7 @@
     const MSG_CLEAR = "hottip:clear";
     let shown = false;
     let timer = null;
+    let ctx = null; // the last reported selection: { win, el, x, y } so a context menu can be opened on it
 
     // The frame the event happened in (so selections inside same-process iframes work too).
     function winOf(e) {
@@ -153,6 +235,7 @@
     function read(win) {
       let text = "";
       let rect = null;
+      let el2 = null;
       const doc = win.document;
       const el = doc && doc.activeElement;
       // Text fields keep their selection outside the normal Selection API.
@@ -163,6 +246,7 @@
             text = el.value.substring(el.selectionStart, el.selectionEnd);
             const r = el.getBoundingClientRect();
             rect = { x: r.left, y: r.top, w: r.width, h: r.height };
+            el2 = el;
           }
         } catch (err) {}
       }
@@ -172,8 +256,11 @@
         text = sel.toString();
         const r = sel.getRangeAt(0).getBoundingClientRect();
         rect = { x: r.left, y: r.top, w: r.width, h: r.height };
+        const node = sel.focusNode;
+        el2 = node && (node.nodeType === 1 ? node : node.parentElement);
       }
       if (!text || !text.trim() || !rect) return null;
+      ctx = { win, el: el2, x: rect.x + rect.w / 2, y: rect.y + rect.h / 2 };
       // Convert from the iframe's viewport to the top-level viewport.
       try {
         let w = win;
@@ -217,6 +304,26 @@
       }
     }
 
+    // Parent asks for the page's real context menu on the selection, so one of its items can be run.
+    addMessageListener("hottip:contextmenu", () => {
+      try {
+        if (!ctx || !ctx.el || !ctx.el.isConnected) {
+          sendAsyncMessage("hottip:ctxfail", { why: "no selection target" });
+          return;
+        }
+        const w = ctx.win;
+        const x = Math.round(ctx.x);
+        const y = Math.round(ctx.y);
+        ctx.el.dispatchEvent(new w.MouseEvent("contextmenu", {
+          bubbles: true, cancelable: true, composed: true, view: w, button: 2, buttons: 0,
+          clientX: x, clientY: y,
+          screenX: Math.round((w.mozInnerScreenX || 0) + x), screenY: Math.round((w.mozInnerScreenY || 0) + y)
+        }));
+      } catch (err) {
+        sendAsyncMessage("hottip:ctxfail", { why: String(err) });
+      }
+    });
+
     const MODS = ["Shift", "Control", "Alt", "Meta", "OS", "CapsLock"];
     addEventListener("mouseup", (e) => { if (e.button === 0) report(e); }, true);
     addEventListener("keyup", (e) => {
@@ -243,26 +350,41 @@
     return el;
   }
 
-  function button(action, label) {
+  function button(action, label, withIcon) {
     const b = h("div", "hot-tip-btn", { "hot-tip-action": action, role: "button" });
-    b.appendChild(h("span", "hot-tip-icon"));
+    if (withIcon) b.appendChild(h("span", "hot-tip-icon"));
     const l = h("span", "hot-tip-label");
     l.textContent = label;
     b.appendChild(l);
     return b;
   }
 
+  // The pinned right-click items, as [{ id, label }].
+  function pinnedItems() {
+    const flagIds = Object.entries(FLAG_ITEMS).filter(([k]) => pref(k)).map(([, id]) => id);
+    let saved = {};
+    try { saved = JSON.parse(strPref("labels", "{}")) || {}; } catch (e) {}
+    return pinnedList(flagIds, strPref("ids")).map((id) => ({ id, label: labelFor(id, saved) }));
+  }
+
+  // Rebuilt on every show, so settings changes (and new pins) apply immediately.
   function ensureTip() {
-    if (tip && tip.isConnected) return tip;
-    tip = h("div", null, { id: TIP_ID, role: "toolbar" });
-    tip.appendChild(button("search", "Search"));
-    tip.appendChild(h("div", "hot-tip-sep"));
-    tip.appendChild(button("copy", "Copy"));
+    if (!tip || !tip.isConnected) {
+      tip = h("div", null, { id: TIP_ID, role: "toolbar" });
+      // Keep the page's selection and focus: don't let a press on the tooltip take them.
+      tip.addEventListener("mousedown", (e) => e.preventDefault());
+      tip.addEventListener("click", onTipClick);
+      document.documentElement.appendChild(tip);
+    }
+    tip.textContent = "";
+    const buttons = [button("search", "Search", true)];
+    if (pref("showCopy")) buttons.push(button("copy", "Copy", true));
+    for (const it of pinnedItems()) buttons.push(button("item:" + it.id, it.label, false));
+    buttons.forEach((btn, i) => {
+      if (i) tip.appendChild(h("div", "hot-tip-sep"));
+      tip.appendChild(btn);
+    });
     tip.appendChild(h("div", "hot-tip-arrow"));
-    // Keep the page's selection and focus: don't let a press on the tooltip take them.
-    tip.addEventListener("mousedown", (e) => e.preventDefault());
-    tip.addEventListener("click", onTipClick);
-    document.documentElement.appendChild(tip);
     return tip;
   }
 
@@ -283,11 +405,6 @@
     const anchor = { x: br.left + rect.x * zoom, y: br.top + rect.y * zoom, w: rect.w * zoom, h: rect.h * zoom };
 
     const t = ensureTip();
-    const copyBtn = t.querySelector('[hot-tip-action="copy"]');
-    const showCopy = pref("showCopy");
-    copyBtn.style.display = showCopy ? "" : "none";
-    t.querySelector(".hot-tip-sep").style.display = showCopy ? "" : "none";
-    copyBtn.querySelector(".hot-tip-label").textContent = "Copy";
 
     // Measure while invisible, then place.
     t.removeAttribute("hot-tip-visible");
@@ -342,7 +459,145 @@
     } else if (action === "search") {
       hideTip("search clicked");
       search(text, anchor);
+    } else if (action.startsWith("item:")) {
+      const id = action.slice(5);
+      current = null; // one press, one run
+      runMenuItem(id).then((ok) => {
+        if (ok) return hideTip("ran " + id);
+        const l = btn.querySelector(".hot-tip-label");
+        if (l) l.textContent = "Unavailable";
+        hideTimer = setTimeout(() => hideTip("item unavailable"), 900);
+      });
     }
+  }
+
+  // ---- Running a right-click menu item -----------------------------------------------------------
+  // Firefox's context-menu items only work while the menu's state object (gContextMenu) exists. So we ask the page
+  // to fire a real "contextmenu" event on the selection; Firefox builds gContextMenu and sets each item's
+  // visibility in the popup's "popupshowing". We run the item right there and cancel the popup, so nothing is
+  // ever drawn on screen. This is exactly what happens when you right-click the selection and choose the item.
+  let pendingRun = null; // { id, finish }
+
+  function runMenuItem(id) {
+    return new Promise((resolve) => {
+      const popup = document.getElementById("contentAreaContextMenu");
+      const mm = gBrowser.selectedBrowser && gBrowser.selectedBrowser.messageManager;
+      if (!popup || !mm) return resolve(false);
+      if (pendingRun) pendingRun.finish(false, "superseded");
+      let timer = null;
+      const run = {
+        id,
+        finish(ok, why) {
+          if (pendingRun !== run) return;
+          pendingRun = null;
+          clearTimeout(timer);
+          log("menu item " + id + (ok ? " ran" : " failed: " + why), !ok);
+          resolve(ok);
+        }
+      };
+      pendingRun = run;
+      timer = setTimeout(() => run.finish(false, "the context menu did not open within 2s"), 2000);
+      mm.sendAsyncMessage("hottip:contextmenu", {});
+    });
+  }
+
+  // Runs after Firefox's own popupshowing handler (registered earlier), so gContextMenu and the item states exist.
+  function onPopupShowing(e) {
+    if (e.target !== e.currentTarget || !pendingRun) return;
+    const run = pendingRun;
+    const popup = e.currentTarget;
+    const declined = e.defaultPrevented; // Firefox's own handler cancels menus it has nothing to show in
+    e.preventDefault(); // never show it
+    if (declined || !window.gContextMenu) {
+      run.finish(false, "Firefox has no context menu for this selection");
+      return;
+    }
+    let ok = false;
+    let why = "";
+    try {
+      let item = null;
+      try { item = popup.querySelector("#" + CSS.escape(run.id)); } catch (err) {}
+      if (!item) why = "no such menu item";
+      else if (item.hidden || item.collapsed) why = "item is not available for this selection";
+      else if (item.disabled) why = "item is disabled";
+      else {
+        item.doCommand();
+        ok = true;
+      }
+    } catch (err) {
+      why = String(err);
+    }
+    // Normally popuphiding does this; since the popup never showed, do the same clean-up ourselves.
+    setTimeout(() => {
+      try { if (window.gContextMenu) window.gContextMenu.hiding(popup); } catch (err) {}
+      try { window.gContextMenu = null; } catch (err) {}
+      try { if (typeof window.updateEditUIVisibility === "function") window.updateEditUIVisibility(); } catch (err) {}
+    }, 0);
+    run.finish(ok, why);
+  }
+
+  // ---- "Pin to Hot Tip" submenu in the right-click menu --------------------------------------------
+  function togglePin(id, label) {
+    const flag = Object.entries(FLAG_ITEMS).find(([, v]) => v === id);
+    if (flag) {
+      P.setBoolPref(PREF_ROOT + flag[0], !pref(flag[0]));
+    } else {
+      setStrPref("ids", toggleId(strPref("ids"), id));
+      let saved = {};
+      try { saved = JSON.parse(strPref("labels", "{}")) || {}; } catch (err) {}
+      saved[id] = label;
+      setStrPref("labels", JSON.stringify(saved));
+    }
+    log("toggled pin " + id);
+  }
+
+  function setupPinMenu() {
+    const popup = document.getElementById("contentAreaContextMenu");
+    if (!popup) return;
+    popup.addEventListener("popupshowing", onPopupShowing);
+
+    const menu = document.createXULElement("menu");
+    menu.id = "hot-tip-pin-menu";
+    menu.setAttribute("label", "Pin to Hot Tip");
+    const sub = document.createXULElement("menupopup");
+    menu.appendChild(sub);
+    popup.appendChild(menu);
+
+    // Show it only when text is selected (that's when the tooltip appears).
+    popup.addEventListener("popupshowing", (e) => {
+      if (e.target !== popup) return;
+      let sel = false;
+      try { sel = !!(window.gContextMenu && window.gContextMenu.isTextSelected); } catch (err) {}
+      menu.hidden = !(sel && pref("enabled"));
+    });
+
+    sub.addEventListener("popupshowing", () => {
+      while (sub.firstChild) sub.firstChild.remove();
+      const pinned = new Set(pinnedItems().map((x) => x.id));
+      const seen = new Set();
+      for (const item of popup.querySelectorAll("menuitem")) {
+        if (!item.id || item.closest("menupopup") !== popup || item.hidden || item.collapsed) continue;
+        if (item.id.startsWith("hot-tip") || BUILTIN_IDS.includes(item.id) || seen.has(item.id)) continue;
+        const label = item.getAttribute("label") || item.label || "";
+        if (!label) continue;
+        seen.add(item.id);
+        const mi = document.createXULElement("menuitem");
+        mi.setAttribute("type", "checkbox");
+        mi.setAttribute("label", label);
+        if (pinned.has(item.id)) mi.setAttribute("checked", "true");
+        mi.addEventListener("command", (ev) => {
+          ev.stopPropagation();
+          togglePin(item.id, label);
+        });
+        sub.appendChild(mi);
+      }
+      if (!sub.firstChild) {
+        const none = document.createXULElement("menuitem");
+        none.setAttribute("label", "Nothing to pin here");
+        none.setAttribute("disabled", "true");
+        sub.appendChild(none);
+      }
+    });
   }
 
   // ---- Search in Glance -------------------------------------------------------------------------
@@ -368,7 +623,26 @@
     else window.openLinkIn(url, "tab", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
   }
 
+  // Tell Zen where Glance should animate out from: the selection. With no size Zen merges its "last link click"
+  // data over ours, so set that to our point as well.
+  function primeGlanceOrigin(url, anchor) {
+    const br = gBrowser.selectedBrowser.getBoundingClientRect();
+    const data = buildGlanceData(url || "", anchor, br, Services.scriptSecurityManager.getSystemPrincipal());
+    const glance = window.gZenGlanceManager;
+    if (glance) glance.lastLinkClickData = { clientX: data.clientX, clientY: data.clientY, width: 0, height: 0 };
+    return data;
+  }
+
+  // Search is Firefox's own "Search <engine> for ..." right-click item, which Zen already turns into a Glance.
   async function search(text, anchor) {
+    try { primeGlanceOrigin("", anchor); } catch (e) {}
+    const ok = await runMenuItem("context-searchselect");
+    if (ok) return;
+    log("context-menu search unavailable; using the direct path", true);
+    await searchDirect(text, anchor);
+  }
+
+  async function searchDirect(text, anchor) {
     const query = cleanQuery(text);
     let url = null;
     try {
@@ -385,10 +659,7 @@
     const glance = window.gZenGlanceManager;
     if (glance && typeof glance.openGlance === "function") {
       try {
-        const br = gBrowser.selectedBrowser.getBoundingClientRect();
-        const data = buildGlanceData(url, anchor, br, Services.scriptSecurityManager.getSystemPrincipal());
-        // With no size Zen merges in its "last link click" data over ours, so set that to our point.
-        glance.lastLinkClickData = { clientX: data.clientX, clientY: data.clientY, width: 0, height: 0 };
+        const data = primeGlanceOrigin(url, anchor);
         log("calling openGlance at " + Math.round(data.clientX) + "," + Math.round(data.clientY), true);
         const result = await Promise.race([
           Promise.resolve(glance.openGlance(data)),
@@ -430,6 +701,12 @@
     const url = "data:application/javascript;charset=utf-8," + encodeURIComponent(src);
     window.messageManager.addMessageListener("hottip:selection", onSelection);
     window.messageManager.addMessageListener("hottip:clear", onClear);
+    window.messageManager.addMessageListener("hottip:ctxfail", (msg) => {
+      if (pendingRun && msg.target === gBrowser.selectedBrowser) {
+        pendingRun.finish(false, "page could not open a context menu: " + ((msg.data && msg.data.why) || "unknown"));
+      }
+    });
+    try { setupPinMenu(); } catch (e) { log("could not set up the Pin menu: " + e, true); }
     // allowDelayedLoad = true: also runs in tabs that are opened later.
     window.messageManager.loadFrameScript(url, true);
 

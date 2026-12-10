@@ -15,9 +15,9 @@ function block(name) {
 }
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const { cleanQuery, isShowable, computePlacement, buildGlanceData } = new Function(
+const { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, toggleId, labelFor } = new Function(
   "clamp",
-  block("logic") + "\nreturn { cleanQuery, isShowable, computePlacement, buildGlanceData };"
+  block("logic") + "\nreturn { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, toggleId, labelFor };"
 )(clamp);
 
 let failed = 0;
@@ -63,5 +63,20 @@ const g = buildGlanceData("https://example.com/?q=x", { x: 300, y: 250, w: 100, 
 ok("glance origin is the selection centre, relative to the browser", g.clientX === 250 && g.clientY === 180);
 ok("glance size is 0 so Zen skips its element snapshot", g.width === 0 && g.height === 0);
 ok("glance data carries url and principal", g.url === "https://example.com/?q=x" && g.triggeringPrincipal === principal);
+
+// pinned items
+ok("ids split on commas, spaces and new lines", parseIds("a-b, c_d;e\nf g").join("|") === "a-b|c_d|e|f|g");
+ok("junk ids are dropped", parseIds("ok, bad!id, <x>, fine.1").join("|") === "ok|fine.1");
+ok("empty/null give no ids", parseIds("").length === 0 && parseIds(null).length === 0);
+ok("quick pins come first, typed ones after", pinnedList(["context-selectall"], "context-cut").join("|") === "context-selectall|context-cut");
+ok("duplicates are removed", pinnedList(["context-cut"], "context-cut, context-cut").length === 1);
+ok("built-in Search and Copy are never added twice", pinnedList([], "context-copy, context-searchselect, context-cut").join("|") === "context-cut");
+ok("toggle adds an id", toggleId("a", "b") === "a, b");
+ok("toggle removes an id", toggleId("a, b", "a") === "b");
+ok("toggle on empty text", toggleId("", "x") === "x");
+ok("saved label wins", labelFor("context-selectall", { "context-selectall": "Pick all" }) === "Pick all");
+ok("known label used", labelFor("context-selectall", {}) === "Select All");
+ok("unknown id gets a readable label", labelFor("context-foo-bar", null) === "Foo bar");
+ok("long labels are shortened", labelFor("x", { x: "A".repeat(40) }).length === 24);
 
 process.exit(failed ? 1 : 0);
