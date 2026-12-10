@@ -15,9 +15,9 @@ function block(name) {
 }
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, toggleId, labelFor } = new Function(
+const { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, labelFor } = new Function(
   "clamp",
-  block("logic") + "\nreturn { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, toggleId, labelFor };"
+  block("logic") + "\nreturn { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, labelFor };"
 )(clamp);
 
 let failed = 0;
@@ -71,9 +71,6 @@ ok("empty/null give no ids", parseIds("").length === 0 && parseIds(null).length 
 ok("quick pins come first, typed ones after", pinnedList(["context-selectall"], "context-cut").join("|") === "context-selectall|context-cut");
 ok("duplicates are removed", pinnedList(["context-cut"], "context-cut, context-cut").length === 1);
 ok("built-in Search and Copy are never added twice", pinnedList([], "context-copy, context-searchselect, context-cut").join("|") === "context-cut");
-ok("toggle adds an id", toggleId("a", "b") === "a, b");
-ok("toggle removes an id", toggleId("a, b", "a") === "b");
-ok("toggle on empty text", toggleId("", "x") === "x");
 ok("saved label wins", labelFor("context-selectall", { "context-selectall": "Pick all" }) === "Pick all");
 ok("known label used", labelFor("context-selectall", {}) === "Select All");
 ok("unknown id gets a readable label", labelFor("context-foo-bar", null) === "Foo bar");

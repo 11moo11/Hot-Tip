@@ -25,6 +25,10 @@
     pinLookUp: false,
     pinPrint: false,
     pinPrivateSearch: false,
+    pinCut: false,
+    pinPaste: false,
+    pinViewSource: false,
+    pinScreenshot: false,
   };
   const FLAG_ITEMS = {
     pinSelectAll: "context-selectall",
@@ -32,11 +36,14 @@
     pinLookUp: "context-look-up",
     pinPrint: "context-print-selection",
     pinPrivateSearch: "context-searchselect-private",
+    pinCut: "context-cut",
+    pinPaste: "context-paste",
+    pinViewSource: "context-viewpartialsource-selection",
+    pinScreenshot: "context-take-screenshot",
   };
 
   // Free-form pins live in their own namespace (the settings validator only knows booleans and integers under
-  // PREF_ROOT): "ids" is the comma-separated list of right-click menu item ids typed on the settings page or added
-  // from the "Pin to Hot Tip" right-click submenu; "labels" is a JSON map id -> label saved when pinning.
+  // PREF_ROOT): "ids" is the comma-separated list of right-click menu item ids typed on the settings page.
   const PINS_ROOT = "zen.hottip-pins.";
 
   const P = Services.prefs;
@@ -55,7 +62,6 @@
   (function registerPinDefaults() {
     const branch = P.getDefaultBranch("");
     try { branch.setStringPref(PINS_ROOT + "ids", ""); } catch (e) {}
-    try { branch.setStringPref(PINS_ROOT + "labels", "{}"); } catch (e) {}
   })();
   function strPref(name, def) {
     try {
@@ -174,6 +180,7 @@
     "context-searchselect-private": "Search Private",
     "context-cut": "Cut",
     "context-paste": "Paste",
+    "context-take-screenshot": "Screenshot",
     "context-viewpartialsource-selection": "View Selection Source"
   };
 
@@ -191,14 +198,6 @@
       if (!BUILTIN_IDS.includes(id) && !out.includes(id)) out.push(id);
     }
     return out;
-  }
-
-  function toggleId(text, id) {
-    const ids = parseIds(text);
-    const i = ids.indexOf(id);
-    if (i >= 0) ids.splice(i, 1);
-    else ids.push(id);
-    return ids.join(", ");
   }
 
   // Button text for a pinned id: a label saved at pin time, else a known name, else made from the id.
@@ -362,9 +361,7 @@
   // The pinned right-click items, as [{ id, label }].
   function pinnedItems() {
     const flagIds = Object.entries(FLAG_ITEMS).filter(([k]) => pref(k)).map(([, id]) => id);
-    let saved = {};
-    try { saved = JSON.parse(strPref("labels", "{}")) || {}; } catch (e) {}
-    return pinnedList(flagIds, strPref("ids")).map((id) => ({ id, label: labelFor(id, saved) }));
+    return pinnedList(flagIds, strPref("ids")).map((id) => ({ id, label: labelFor(id, null) }));
   }
 
   // Rebuilt on every show, so settings changes (and new pins) apply immediately.
@@ -536,91 +533,10 @@
     run.finish(ok, why);
   }
 
-  // ---- "Pin to Hot Tip" submenu in the right-click menu --------------------------------------------
-  function togglePin(id, label) {
-    const flag = Object.entries(FLAG_ITEMS).find(([, v]) => v === id);
-    if (flag) {
-      P.setBoolPref(PREF_ROOT + flag[0], !pref(flag[0]));
-    } else {
-      setStrPref("ids", toggleId(strPref("ids"), id));
-      let saved = {};
-      try { saved = JSON.parse(strPref("labels", "{}")) || {}; } catch (err) {}
-      saved[id] = label;
-      setStrPref("labels", JSON.stringify(saved));
-    }
-    log("toggled pin " + id);
-  }
-
-  function setupPinMenu() {
+  // The right-click menu itself is never modified; we only listen so a pending run can use it.
+  function setupMenuRunner() {
     const popup = document.getElementById("contentAreaContextMenu");
-    if (!popup) return;
-    popup.addEventListener("popupshowing", onPopupShowing);
-
-    const menu = document.createXULElement("menu");
-    menu.id = "hot-tip-pin-menu";
-    menu.setAttribute("label", "Pin to Hot Tip");
-    const sub = document.createXULElement("menupopup");
-    menu.appendChild(sub);
-    popup.appendChild(menu);
-
-    // Show it only when text is selected (that's when the tooltip appears).
-    popup.addEventListener("popupshowing", (e) => {
-      if (e.target !== popup) return;
-      let sel = false;
-      try { sel = !!(window.gContextMenu && window.gContextMenu.isTextSelected); } catch (err) {}
-      menu.hidden = !(sel && pref("enabled"));
-    });
-
-    sub.addEventListener("popupshowing", () => {
-      while (sub.firstChild) sub.firstChild.remove();
-      const pinned = new Set(pinnedItems().map((x) => x.id));
-      const seen = new Set();
-      for (const item of popup.querySelectorAll("menuitem")) {
-        if (!item.id || item.closest("menupopup") !== popup || item.hidden || item.collapsed) continue;
-        if (item.id.startsWith("hot-tip") || BUILTIN_IDS.includes(item.id) || seen.has(item.id)) continue;
-        const label = item.getAttribute("label") || item.label || "";
-        if (!label) continue;
-        seen.add(item.id);
-        const mi = document.createXULElement("menuitem");
-        mi.setAttribute("type", "checkbox");
-        mi.setAttribute("label", label);
-        if (pinned.has(item.id)) mi.setAttribute("checked", "true");
-        mi.addEventListener("command", (ev) => {
-          ev.stopPropagation();
-          togglePin(item.id, label);
-        });
-        sub.appendChild(mi);
-      }
-      if (!sub.firstChild) {
-        const none = document.createXULElement("menuitem");
-        none.setAttribute("label", "Nothing to pin here");
-        none.setAttribute("disabled", "true");
-        sub.appendChild(none);
-      }
-    });
-  }
-
-  // ---- Search in Glance -------------------------------------------------------------------------
-  async function searchUrlFor(query) {
-    const isPrivate = !!(window.PrivateBrowsingUtils && window.PrivateBrowsingUtils.isWindowPrivate(window));
-    let engine = null;
-    try {
-      engine = isPrivate ? await Services.search.getDefaultPrivate() : await Services.search.getDefault();
-    } catch (e) {
-      try {
-        await Services.search.init();
-        engine = isPrivate ? Services.search.defaultPrivateEngine : Services.search.defaultEngine;
-      } catch (e2) {}
-    }
-    if (!engine) return null;
-    const submission = engine.getSubmission(query);
-    log("engine: " + engine.name + (isPrivate ? " (private window)" : ""), true);
-    return submission && submission.uri ? submission.uri.spec : null;
-  }
-
-  function openInTab(url) {
-    if (typeof window.openTrustedLinkIn === "function") window.openTrustedLinkIn(url, "tab");
-    else window.openLinkIn(url, "tab", { triggeringPrincipal: Services.scriptSecurityManager.getSystemPrincipal() });
+    if (popup) popup.addEventListener("popupshowing", onPopupShowing);
   }
 
   // Tell Zen where Glance should animate out from: the selection. With no size Zen merges its "last link click"
@@ -706,7 +622,7 @@
         pendingRun.finish(false, "page could not open a context menu: " + ((msg.data && msg.data.why) || "unknown"));
       }
     });
-    try { setupPinMenu(); } catch (e) { log("could not set up the Pin menu: " + e, true); }
+    try { setupMenuRunner(); } catch (e) { log("could not hook the context menu: " + e, true); }
     // allowDelayedLoad = true: also runs in tabs that are opened later.
     window.messageManager.loadFrameScript(url, true);
 

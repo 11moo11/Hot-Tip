@@ -3,7 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const src = fs.readFileSync(path.join(__dirname, "..", "hot-tip.uc.js"), "utf8");
 const a = src.indexOf("  let pendingRun = null;");
-const b = src.indexOf('  // ---- "Pin to Hot Tip"');
+const b = src.indexOf('  // The right-click menu itself is never modified');
 const code = src.slice(a, b);
 
 let failed = 0;

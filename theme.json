@@ -4,7 +4,7 @@
   "description": "Select text and a small tooltip pops up with Search (your default engine, in Glance) and Copy, plus any right-click action you pin.",
   "homepage": "https://github.com/11moo11/Hot-Tip",
   "author": "11moo11",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "createdAt": "2026-12-10",
   "readme": "https://raw.githubusercontent.com/11moo11/Hot-Tip/main/README.md",
   "tags": [

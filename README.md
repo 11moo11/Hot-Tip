@@ -10,12 +10,26 @@ Select text on any page and a small tooltip pops up above it with **Search** and
 
 ## Pinning right-click items
 
-Three ways, all in the same list:
+Everything is on the mod's settings page (Sine → Hot Tip); the right-click menu itself is never changed.
 
-1. **Quick picks** on the settings page: Select All, Translate selection, Look Up, Print Selection, Search in a Private Window.
-2. **Right-click a selection → "Pin to Hot Tip"**: lists the items available for that selection; tick one to pin it
-   (tick again to unpin). This is the easiest way to find any item.
-3. **Other items** on the settings page: type menu item ids, comma-separated (e.g. `context-cut, context-viewpartialsource-selection`).
+- **Quick picks** (checkboxes): Select All, Translate selection, Look Up, Print Selection, Search in a Private Window,
+  Cut, Paste, View Selection Source, Take Screenshot.
+- **Any other item**: type its id in the "Any other right-click item" box, comma-separated. Common ids:
+
+  | Item | id |
+  | --- | --- |
+  | Select All | `context-selectall` |
+  | Cut / Paste | `context-cut` / `context-paste` |
+  | Translate Selection | `context-translate-selection` |
+  | Look Up | `context-look-up` |
+  | Print Selection | `context-print-selection` |
+  | View Selection Source | `context-viewpartialsource-selection` |
+  | Search in a Private Window | `context-searchselect-private` |
+  | Take Screenshot | `context-take-screenshot` |
+  | Bookmark This Page | `context-bookmarkpage` |
+  | Save Page As | `context-savepage` |
+
+  Any other item works too: Firefox's `browser-context.js` lists every menu item id. The button label is made from the id.
 
 How it works: the tooltip makes the page fire a real context-menu event on your selection, runs the chosen item while
 Firefox sets the menu up, and cancels the menu so nothing flashes on screen. An item that isn't available for the
@@ -38,7 +52,7 @@ Open the mod's settings on the Sine mods page. Changes apply instantly. Every se
 | Minimum selection length (characters) | `minLength` | 2 |
 | Maximum selection length (characters) | `maxLength` | 500 |
 | Open in a new tab if Glance is unavailable | `fallbackToTab` | on |
-| Quick pins (Select All, Translate, Look Up, Print, Private search) | `pinSelectAll`, `pinTranslate`, `pinLookUp`, `pinPrint`, `pinPrivateSearch` | off |
+| Quick pins (Select All, Translate, Look Up, Print, Private search, Cut, Paste, View Source, Screenshot) | `pinSelectAll`, `pinTranslate`, `pinLookUp`, `pinPrint`, `pinPrivateSearch`, `pinCut`, `pinPaste`, `pinViewSource`, `pinScreenshot` | off |
 | Other pinned item ids | `zen.hottip-pins.ids` (its own namespace) | empty |
 | Debug mode | `debug` | off |
 | Save the debug log to the Desktop | `logToFile` | on (needs debug) |

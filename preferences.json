@@ -126,11 +126,35 @@
     "defaultValue": false
   },
   {
+    "type": "checkbox",
+    "property": "zen.hottip.pinCut",
+    "label": "Cut (in text fields)",
+    "defaultValue": false
+  },
+  {
+    "type": "checkbox",
+    "property": "zen.hottip.pinPaste",
+    "label": "Paste (in text fields)",
+    "defaultValue": false
+  },
+  {
+    "type": "checkbox",
+    "property": "zen.hottip.pinViewSource",
+    "label": "View Selection Source",
+    "defaultValue": false
+  },
+  {
+    "type": "checkbox",
+    "property": "zen.hottip.pinScreenshot",
+    "label": "Take Screenshot",
+    "defaultValue": false
+  },
+  {
     "type": "string",
     "property": "zen.hottip-pins.ids",
-    "label": "Other items: right-click menu item ids, comma-separated (or use *Pin to Hot Tip* in the right-click menu)",
+    "label": "Any other right-click item: its id, comma-separated (ids are listed in the mod's README)",
     "defaultValue": "",
-    "placeholder": "context-cut, context-viewpartialsource-selection",
+    "placeholder": "context-bookmarkpage, context-savepage",
     "margin": "8px 0 0 0"
   },
   {
