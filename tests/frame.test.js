@@ -151,4 +151,51 @@ ok("mousedown cancels a pending report", t.sent.length === 2);
   ok("recall with nothing selected stays silent", t3.sent.length === 0);
 }
 
+// 13. the tooltip points at the mean of the selected text, not the range's bounding box
+{
+  const textNode = (value, rects) => ({ nodeType: 3, nodeValue: value, rects });
+  const mk = (nodes, bounding, extra) => {
+    const range = Object.assign({
+      commonAncestorContainer: { nodeType: 1 },
+      startContainer: null, endContainer: null, startOffset: 0, endOffset: 0,
+      intersectsNode: () => true,
+      getBoundingClientRect: () => bounding,
+    }, extra);
+    const doc = {
+      activeElement: null,
+      createTreeWalker: () => { let i = 0; return { nextNode: () => nodes[i++] || null }; },
+      createRange: () => { const r = { node: null, selectNodeContents(n) { this.node = n; }, setStart() {}, setEnd() {}, getClientRects() { return this.node.rects; } }; return r; },
+    };
+    return { doc, win: { getSelection: () => ({ isCollapsed: false, rangeCount: 1, toString: () => "£33.90", getRangeAt: () => range, focusNode: { nodeType: 1 } }) } };
+  };
+  // The range's bounding box spans the whole row (45..785) but the highlighted text is at 660..730.
+  let m = mk([textNode("Grand total:", []), textNode("£33.90", [{ left: 660, top: 250, width: 70, height: 30 }])], { left: 45, top: 250, width: 740, height: 30 });
+  t = run({ win: m.win, doc: m.doc });
+  t.fire("mouseup", { button: 0 }); t.flush();
+  let rr = t.sent.find((x) => x[0] === "hottip:selection")[1].rect;
+  ok("a wide range box no longer aims the tooltip at empty space", rr.x === 695 && rr.w === 0 && rr.y === 250 && rr.h === 30);
+
+  // Two lines of different lengths: the longer line pulls the mean its way (area weighted)
+  m = mk([textNode("two lines", [{ left: 100, top: 100, width: 300, height: 20 }, { left: 100, top: 120, width: 100, height: 20 }])], { left: 100, top: 100, width: 300, height: 40 });
+  t = run({ win: m.win, doc: m.doc });
+  t.fire("mouseup", { button: 0 }); t.flush();
+  rr = t.sent.find((x) => x[0] === "hottip:selection")[1].rect;
+  ok("multi-line mean is area weighted (250*6000+150*2000)/8000 = 225", rr.x === 225 && rr.y === 100 && rr.h === 40);
+
+  // Nothing measurable: fall back to the range's bounding box
+  m = mk([textNode("hidden", [])], { left: 10, top: 20, width: 80, height: 16 });
+  t = run({ win: m.win, doc: m.doc });
+  t.fire("mouseup", { button: 0 }); t.flush();
+  rr = t.sent.find((x) => x[0] === "hottip:selection")[1].rect;
+  ok("falls back to the bounding box when no text boxes can be measured", rr.x === 10 && rr.w === 80);
+
+  // The page blocks measuring: still works
+  m = mk([], { left: 5, top: 6, width: 7, height: 8 });
+  m.doc.createTreeWalker = () => { throw new Error("nope"); };
+  t = run({ win: m.win, doc: m.doc });
+  t.fire("mouseup", { button: 0 }); t.flush();
+  rr = t.sent.find((x) => x[0] === "hottip:selection")[1].rect;
+  ok("a failure while measuring falls back instead of breaking", rr.x === 5 && rr.w === 7);
+}
+
 process.exit(failed ? 1 : 0);

@@ -502,6 +502,58 @@
       }
     }
 
+    // Where the tooltip should point: horizontally the mean of the selected text's own boxes (weighted by area), and
+    // vertically spanning them. The range's bounding box alone can be far wider than what is highlighted (a selection
+    // that starts in a neighbouring table cell, say), which would aim the tooltip at empty space.
+    function selectionRect(win, sel) {
+      const doc = win.document;
+      const rects = [];
+      try {
+        for (let i = 0; i < sel.rangeCount; i++) {
+          const range = sel.getRangeAt(i);
+          const root = range.commonAncestorContainer;
+          const nodes = [];
+          if (root.nodeType === 3) {
+            nodes.push(root);
+          } else {
+            const walker = doc.createTreeWalker(root, 4 /* SHOW_TEXT */);
+            let n;
+            let guard = 0;
+            while ((n = walker.nextNode()) && guard++ < 3000) {
+              if (n.nodeValue && n.nodeValue.trim() && range.intersectsNode(n)) nodes.push(n);
+            }
+          }
+          for (const n of nodes) {
+            const r = doc.createRange();
+            r.selectNodeContents(n);
+            if (n === range.startContainer) r.setStart(n, range.startOffset);
+            if (n === range.endContainer) r.setEnd(n, range.endOffset);
+            for (const cr of r.getClientRects()) {
+              if (cr.width > 0 && cr.height > 0) rects.push(cr);
+            }
+          }
+        }
+      } catch (err) {
+        rects.length = 0;
+      }
+      if (!rects.length) {
+        const r = sel.getRangeAt(0).getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height };
+      }
+      let area = 0;
+      let sx = 0;
+      let top = Infinity;
+      let bottom = -Infinity;
+      for (const r of rects) {
+        const a = r.width * r.height;
+        area += a;
+        sx += a * (r.left + r.width / 2);
+        top = Math.min(top, r.top);
+        bottom = Math.max(bottom, r.top + r.height);
+      }
+      return { x: sx / area, y: top, w: 0, h: bottom - top };
+    }
+
     function read(win) {
       let text = "";
       let rect = null;
@@ -524,8 +576,7 @@
         const sel = win.getSelection && win.getSelection();
         if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
         text = sel.toString();
-        const r = sel.getRangeAt(0).getBoundingClientRect();
-        rect = { x: r.left, y: r.top, w: r.width, h: r.height };
+        rect = selectionRect(win, sel);
         const node = sel.focusNode;
         el2 = node && (node.nodeType === 1 ? node : node.parentElement);
       }
