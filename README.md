@@ -109,7 +109,26 @@ as `HotTip_log.txt` on your Desktop while debug is on.
 
 ## Releasing updates (for contributors)
 
-Sine decides whether a mod needs updating by comparing the `updatedAt` date in `theme.json` with the installed
-copy's (the `version` number isn't compared). **Don't put `updatedAt` in `theme.json`**: when it's missing, Sine uses
-the repository's last-push time from the GitHub API, so every push is picked up. Sine checks once when the browser
-starts, and a changed `.uc.js` only takes effect after a restart.
+Mods installed from GitHub through Sine update like this (read from Sine's source, `src/core/manager.sys.mjs`):
+
+1. **Only when Zen starts** (or when you press the check-for-updates button on Sine's settings page), Sine downloads
+   `theme.json` from the repo's `main` branch and compares its **`updatedAt`** with the installed copy's. It updates only
+   if the repo's is **newer**. The `version` number is not compared.
+2. If `theme.json` has no `updatedAt`, Sine fills it in from GitHub's repo `updated_at`. **That field does not change when you
+   push commits** (it only moves on things like repo settings changes; `pushed_at` is the one that tracks pushes), so a mod
+   without its own `updatedAt` is never offered an update. This repo's `updated_at` stayed frozen on the day of the first
+   push while `pushed_at` kept moving.
+3. After an update that touches a script (`.uc.js`), Sine shows a toast; the new code runs after a restart.
+
+So every release must move `updatedAt` forward, as a full UTC timestamp (not just a date, so two releases on the same day
+both count):
+
+```bash
+python3 scripts/release.py --version 0.6.0   # stamps updatedAt and sets the version
+node tests/release.test.js                   # fails if code changed without a new updatedAt
+git add -A && git commit -m "..." && git push origin HEAD:main
+```
+
+Troubleshooting a mod that "doesn't update": check that auto-updates are on in Sine's settings, that the mod's own
+auto-update toggle isn't off, that the mod is enabled, then restart Zen (or press check for updates). Reinstalling always
+works because it downloads the repo fresh, but it should never be necessary.
