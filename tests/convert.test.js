@@ -145,7 +145,13 @@ ok("the conversion is of the total", p[1].type === "money" && p[1].items.length 
 p = pick(totals, { currency: "GBP" });
 ok("several amounts already in your currency: just the total", p.length === 1 && p[0].text === "\u03a3 \u00a367.80");
 p = pick("$10 and \u20ac20 and \u00a35", { currency: "EUR" });
-ok("mixed currencies: one chip converting every amount into yours and adding them", p.length === 1 && p[0].type === "money" && p[0].items.length === 3 && p[0].prefix === "\u03a3 \u2248" && p[0].to === "EUR");
+ok("different currencies are never added together: each is converted on its own", p.length === 2 && p.every((c) => c.type === "money" && c.items.length === 1 && c.prefix === "\u2248") && p[0].items[0].code === "USD" && p[1].items[0].code === "GBP");
+ok("the amount already in your currency gets no chip", !p.some((c) => c.items[0].code === "EUR"));
+p = pick("$10 and $5 and \u00a32 and \u00a33", { currency: "EUR" });
+ok("each currency with several amounts gets its own total, then its own conversion", p.length === 4 && p[0].text === "\u03a3 $15.00" && p[1].items[0].code === "USD" && p[1].items[0].amount === 15 && p[2].text === "\u03a3 \u00a35.00" && p[3].items[0].code === "GBP" && p[3].items[0].amount === 5);
+p = pick("\u03a3 \u00a367.80: the total\n\u2248 $84.75: that total converted", { currency: "USD" });
+ok("the same price shown in two currencies is not double counted (one conversion of the GBP price, nothing for the USD one)", p.length === 1 && p[0].type === "money" && p[0].items[0].code === "GBP" && p[0].items[0].amount === 67.8 && p[0].to === "USD");
+ok("at most three currencies are shown", pick("$1 \u20ac2 \u00a33 \u00a54 C$5", { currency: "CHF" }).length === 3);
 ok("money switched off also switches off money totals", pick(totals, { money: false }).length === 0 || pick(totals, { money: false })[0].text.indexOf("\u00a3") === -1);
 
 // sums of plain numbers

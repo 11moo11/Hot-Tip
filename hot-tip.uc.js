@@ -498,28 +498,35 @@
   // What to show for a selection: a list of chips, possibly empty.
   //   { type: "static", text, copy }                 -> ready now
   //   { type: "money", items: [{ amount, code }], to, prefix }  -> needs exchange rates (see moneyResult)
-  // Money wins over a measurement when it comes first. Several amounts are added up (and the total converted); with
-  // no money or measurement, several plain numbers are just added up.
+  // Money wins over a measurement when it comes first. Several amounts in one currency are added up (and the total
+  // converted); amounts in different currencies are never added together. With no money or measurement, several plain
+  // numbers are just added up.
   // opts: { money, units, sums, currency (target code), system ("metric"|"imperial"), locale }
   function pickConversions(text, opts) {
     const moneyAll = opts.money ? findAllMoney(text) : [];
     const meas = opts.units ? findMeasurement(text) : null;
     const money = moneyAll[0];
     if (money && (!meas || money.index <= meas.index)) {
-      const items = moneyAll.map((m) => ({ amount: m.amount, code: m.code }));
-      const codes = Array.from(new Set(items.map((i) => i.code)));
-      if (items.length === 1) {
-        return money.code === opts.currency ? [] : [{ type: "money", items, to: opts.currency, prefix: "\u2248" }];
+      // Amounts are only ever added within one currency. Adding across currencies would be a guess, and it double
+      // counts the common case of one price shown twice ("£67.80 ($84.75)"). So: group by currency, give each group of
+      // two or more its total, and convert each group's total on its own. At most three currencies are shown.
+      const groups = new Map();
+      for (const m of moneyAll) {
+        if (!groups.has(m.code)) groups.set(m.code, []);
+        groups.get(m.code).push(m.amount);
       }
-      if (codes.length === 1) {
-        const code = codes[0];
-        const { total } = sumValues(items.map((i) => i.amount), [2]);
-        const shown = formatMoney(total, code, opts.locale);
-        const chips = [{ type: "static", text: "\u03a3 " + shown, copy: shown }];
-        if (code !== opts.currency) chips.push({ type: "money", items: [{ amount: total, code }], to: opts.currency, prefix: "\u2248" });
-        return chips;
+      const chips = [];
+      for (const [code, amounts] of Array.from(groups).slice(0, 3)) {
+        const { total } = sumValues(amounts, [2]);
+        if (amounts.length > 1) {
+          const shown = formatMoney(total, code, opts.locale);
+          chips.push({ type: "static", text: "\u03a3 " + shown, copy: shown });
+        }
+        if (code !== opts.currency) {
+          chips.push({ type: "money", items: [{ amount: total, code }], to: opts.currency, prefix: "\u2248" });
+        }
       }
-      return [{ type: "money", items, to: opts.currency, prefix: "\u03a3 \u2248" }];
+      return chips;
     }
     if (meas) {
       const r = convertMeasurement(meas, opts.system, opts.locale);
@@ -536,7 +543,8 @@
     return [];
   }
 
-  // Finish a money chip once rates are known: { text, copy } or null. Several items are each converted, then added.
+  // Finish a money chip once rates are known: { text, copy } or null. (An item list is supported but the picker only
+  // ever sends one amount per chip, since amounts are never added across currencies.)
   function moneyResult(det, rates, locale) {
     let total = 0;
     for (const it of det.items) {

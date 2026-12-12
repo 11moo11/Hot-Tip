@@ -43,10 +43,12 @@ chip to copy its value. If the selection has none of these, no chip appears at a
 - **Money** is recognised from a symbol or code: `$25`, `€30,50`, `£1,200.50`, `25 EUR`, `100 euros`, `$5m`, `$2.5k`,
   `C$40`, `A$40`. It converts into the currency set in **Convert money into** (default **Auto**: the currency of your
   system's region). A bare `$` means US dollars. Nothing shows if the amount is already in your currency.
-- **Several amounts of money are added up.** Select a whole checkout summary and you get a `Σ £67.80` chip with the total, plus
-  a second chip with that total converted (`≈ $84.75`). If the amounts are already in your currency you only get the
-  total. If they are in different currencies, each is converted into yours and added into one `Σ ≈` chip. The selection
-  can include labels and other text; only the amounts are used.
+- **Several amounts of money in one currency are added up.** Select a whole checkout summary and you get a `Σ £67.80` chip
+  with the total, plus a second chip with that total converted (`≈ $84.75`). If the amounts are already in your currency you
+  only get the total. The selection can include labels and other text; only the amounts are used.
+- **Different currencies are never added together.** Adding them would be a guess, and it would double count a price that is
+  shown twice (`£67.80 ($84.75)`). Instead each currency is handled on its own: its own total (if it has two or more
+  amounts) and its own conversion, up to three currencies.
 - **Several plain numbers are added up** (`Σ 50.5`), for example a column of figures. Numbers stuck to words (`A4`, `5th`),
   times (`12:30`), dates and fractions are ignored. With only one number you get nothing.
 - **Measurements** cover length, weight, volume, speed and temperature (`5 km`, `6'2"`, `12 lbs`, `250 mL`, `60 mph`,

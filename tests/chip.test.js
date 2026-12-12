@@ -167,13 +167,20 @@ const rect = { x: 400, y: 400, w: 100, h: 20 };
   cs = t.api.getTip().chips();
   ok("amounts already in your currency give only the total, with no rate lookup", cs.length === 1 && label(cs[0]) === "\u03a3 \u00a367.80" && t.fetches() === 0);
 
-  // mixed currencies: one chip, every amount converted and added
+  // mixed currencies: converted separately, never added
   t = setup({ fetchImpl: gbpRates, str: { targetCurrency: "EUR" } });
   t.api.showTip("$10 and \u20ac20 and \u00a35", rect, browser);
   cs = t.api.getTip().chips();
-  ok("mixed currencies give one pending chip", cs.length === 1 && label(cs[0]) === "\u03a3 \u2248 \u2026");
+  ok("mixed currencies give one pending chip per foreign currency", cs.length === 2 && cs.every((c) => label(c) === "\u2248 \u2026"));
   await tick(); await tick();
-  ok("converted and added: 9 + 20 + 5.625 = 34.63", label(cs[0]) === "\u03a3 \u2248 \u20ac34.63");
+  ok("each converted on its own: $10 = \u20ac9.00 and \u00a35 = \u20ac5.63, no total", label(cs[0]) === "\u2248 \u20ac9.00" && label(cs[1]) === "\u2248 \u20ac5.63");
+
+  // the screenshot case: one price shown in two currencies must not be added to itself
+  t = setup({ fetchImpl: gbpRates, str: { targetCurrency: "USD" } });
+  t.api.showTip("\u03a3 \u00a367.80: the total in the original currency.\n\u2248 $84.75: that total converted into your currency.", rect, browser);
+  await tick(); await tick();
+  cs = t.api.getTip().chips();
+  ok("a price shown in two currencies gives one conversion, not a double-counted total", cs.length === 1 && label(cs[0]) === "\u2248 $84.75");
 
   // failure drops only the converted chip, keeping the total and its separator
   t = setup({ fetchImpl: async () => { throw new Error("offline"); }, str: { targetCurrency: "USD" } });
