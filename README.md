@@ -35,12 +35,16 @@ How it works: the tooltip makes the page fire a real context-menu event on your 
 Firefox sets the menu up, and cancels the menu so nothing flashes on screen. An item that isn't available for the
 current selection shows "Unavailable" on its button.
 
-## Hold a key to show the tooltip
+## Summon key and re-summon key
 
-By default the tooltip appears whenever you select text. If you'd rather it only appear on demand, set **Hold this key
-while selecting** (Tooltip section) to e.g. `alt`, `ctrl+shift` or `cmd`, and the tooltip only shows when those are held as
-you finish selecting. A plain key works too (`z`, `space`), but modifiers are safer since a plain key also types into
-the page. Leave it empty for the default behaviour.
+By default the tooltip appears whenever you select text. Two settings in the Tooltip section change that:
+
+- **Summon key**: hold this while selecting to show the tooltip, e.g. `alt`, `ctrl+shift` or `cmd`. Leave it empty to always
+  show it. A plain key works too (`z`, `space`), but modifiers are safer since a plain key also types into the page.
+- **Re-summon key**: press this to bring the tooltip back while text is **still selected**, for example after you
+  accidentally closed Glance. It defaults to **Same as summon**; type a different key (or combo) to use a separate one.
+  If the summon key is empty and the re-summon key is left as "Same as summon", there is nothing to press, so nothing
+  happens. Set a re-summon key explicitly if you want one while the tooltip always shows on selection.
 
 ## Install
 
@@ -54,7 +58,8 @@ Open the mod's settings on the Sine mods page. Changes apply instantly. Every se
 
 | Setting | Pref | Default |
 | --- | --- | --- |
-| Hold key(s) to show the tooltip | `zen.hottip-text.holdKey` (its own namespace) | empty = always |
+| Summon key | `zen.hottip-text.holdKey` (its own namespace) | empty = always show |
+| Re-summon key | `zen.hottip-text.recallKey` (its own namespace) | Same as summon |
 | Minimum selection length (characters) | `minLength` | 2 |
 | Maximum selection length (characters) | `maxLength` | 500 |
 | Open in a new tab if Glance is unavailable | `fallbackToTab` | on |

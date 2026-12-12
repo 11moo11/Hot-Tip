@@ -46,7 +46,9 @@
 
   // Text settings live in their own namespaces (the settings validator only knows booleans and integers under
   // PREF_ROOT). zen.hottip-pins.ids: comma-separated right-click menu item ids typed on the settings page.
-  // zen.hottip-text.holdKey: the key(s) to hold while selecting, empty = always show.
+  // zen.hottip-text.holdKey ("Summon key"): the key(s) to hold while selecting, empty = always show.
+  // zen.hottip-text.recallKey ("Re-summon key"): key(s) that bring the tooltip back for a selection that is still
+  // there (e.g. after closing Glance); "Same as summon" (the default) means use the summon key.
   const PINS_ROOT = "zen.hottip-pins.";
   const TEXT_ROOT = "zen.hottip-text.";
 
@@ -67,6 +69,7 @@
     const branch = P.getDefaultBranch("");
     try { branch.setStringPref(PINS_ROOT + "ids", ""); } catch (e) {}
     try { branch.setStringPref(TEXT_ROOT + "holdKey", ""); } catch (e) {}
+    try { branch.setStringPref(TEXT_ROOT + "recallKey", "Same as summon"); } catch (e) {}
   })();
   function strPref(name, def, root) {
     try {
@@ -227,6 +230,17 @@
     return true;
   }
 
+  function isEmptyBinding(b) {
+    return !b.keys.length && !Object.values(b.mods).some(Boolean);
+  }
+
+  // The re-summon setting: empty or anything starting with "same" ("Same as summon") means the summon key.
+  function resolveRecall(recallText, summonText) {
+    const t = String(recallText == null ? "" : recallText).trim();
+    if (!t || /^same\b/i.test(t)) return String(summonText == null ? "" : summonText);
+    return t;
+  }
+
   // Button text for a pinned id: a label saved at pin time, else a known name, else made from the id.
   function labelFor(id, saved) {
     let l = (saved && saved[id]) || KNOWN_LABELS[id];
@@ -301,7 +315,7 @@
       return { text, rect };
     }
 
-    function report(e) {
+    function report(e, summon) {
       if (timer) content.clearTimeout(timer);
       const mods = { alt: !!e.altKey, ctrl: !!e.ctrlKey, meta: !!e.metaKey, shift: !!e.shiftKey };
       const keys = Array.from(held);
@@ -316,8 +330,9 @@
           shown = true;
           info.mods = mods;
           info.keys = keys;
+          info.summon = !!summon; // true: a key press, not a selection gesture
           sendAsyncMessage(MSG_SEL, info);
-        } else if (shown) {
+        } else if (shown && !summon) {
           shown = false;
           sendAsyncMessage(MSG_CLEAR);
         }
@@ -359,6 +374,24 @@
     addEventListener("keyup", (e) => { held.delete(String(e.key).toLowerCase()); }, true);
     addEventListener("blur", () => held.clear(), true);
 
+    // The browser window asks for the current selection again (the re-summon key was pressed while focus is outside
+    // the page, e.g. after Glance closed). Reply as a key-triggered report using the key state it sends.
+    addMessageListener("hottip:recall", (msg) => {
+      try {
+        let info = null;
+        if (ctx && ctx.win) {
+          try { info = read(ctx.win); } catch (err) {}
+        }
+        if (!info) info = read(content);
+        if (!info) return;
+        shown = true;
+        info.mods = (msg.data && msg.data.mods) || {};
+        info.keys = (msg.data && msg.data.keys) || [];
+        info.summon = true;
+        sendAsyncMessage(MSG_SEL, info);
+      } catch (err) {}
+    });
+
     const MODS = ["Shift", "Control", "Alt", "Meta", "OS", "CapsLock"];
     addEventListener("mouseup", (e) => { if (e.button === 0) report(e); }, true);
     addEventListener("keyup", (e) => {
@@ -366,6 +399,8 @@
     }, true);
     addEventListener("mousedown", clear, true);
     addEventListener("keydown", (e) => { if (!MODS.includes(e.key) && !e.shiftKey) clear(); }, true);
+    // A key press with text still selected: the browser decides whether it is the re-summon key.
+    addEventListener("keydown", (e) => { if (!e.repeat) report(e, true); }, true);
     addEventListener("scroll", clear, true);
     addEventListener("wheel", clear, { capture: true, passive: true });
     addEventListener("pagehide", clear, true);
@@ -457,12 +492,22 @@
     log("show: " + text.length + " chars at " + Math.round(p.left) + "," + Math.round(p.top) + (p.below ? " (below)" : ""));
   }
 
+  function summonText() { return strPref("holdKey", "", TEXT_ROOT); }
+  function recallText() { return resolveRecall(strPref("recallKey", "Same as summon", TEXT_ROOT), summonText()); }
+
   function onSelection(msg) {
     if (msg.target !== gBrowser.selectedBrowser) return; // background tab
-    const { text, rect } = msg.data || {};
-    if (!bindingMatches(parseBinding(strPref("holdKey", "", TEXT_ROOT)), msg.data)) {
-      log("skip: the hold key (" + strPref("holdKey", "", TEXT_ROOT) + ") was not held");
-      hideTip("hold key not held");
+    const d = msg.data || {};
+    const { text, rect } = d;
+    if (d.summon) {
+      // A key press with text already selected: only the re-summon key brings the tooltip back.
+      const rb = parseBinding(recallText());
+      if (isEmptyBinding(rb) || !bindingMatches(rb, d)) return;
+      if (tip && tip.hasAttribute("hot-tip-visible") && current && current.text === text) return; // already up
+      log("re-summoned by key (" + recallText() + ")");
+    } else if (!bindingMatches(parseBinding(summonText()), d)) {
+      log("skip: the summon key (" + summonText() + ") was not held");
+      hideTip("summon key not held");
       return;
     }
     if (!isShowable(text, pref("minLength"), pref("maxLength"))) {
@@ -471,6 +516,26 @@
       return;
     }
     showTip(text, rect, msg.target);
+  }
+
+  // The re-summon key pressed while focus is in the browser window rather than the page (right after Glance closes,
+  // for instance). Tracks held keys itself, then asks the page to report its current selection.
+  const heldKeys = new Set();
+  function onChromeKeydown(e) {
+    heldKeys.add(String(e.key).toLowerCase());
+    if (e.repeat) return;
+    const b = parseBinding(recallText());
+    if (isEmptyBinding(b)) return;
+    const state = {
+      mods: { alt: !!e.altKey, ctrl: !!e.ctrlKey, meta: !!e.metaKey, shift: !!e.shiftKey },
+      keys: Array.from(heldKeys)
+    };
+    if (!bindingMatches(b, state)) return;
+    if (tip && tip.hasAttribute("hot-tip-visible")) return;
+    const mm = gBrowser.selectedBrowser && gBrowser.selectedBrowser.messageManager;
+    if (!mm) return;
+    log("re-summon key pressed in the browser window; asking the page for its selection");
+    mm.sendAsyncMessage("hottip:recall", state);
   }
 
   function onClear(msg) {
@@ -679,6 +744,9 @@
       hideTip("chrome mousedown");
     }, true);
     window.addEventListener("keydown", (e) => { if (e.key === "Escape") hideTip("escape"); }, true);
+    window.addEventListener("keydown", onChromeKeydown, true);
+    window.addEventListener("keyup", (e) => heldKeys.delete(String(e.key).toLowerCase()), true);
+    window.addEventListener("blur", () => heldKeys.clear());
     window.addEventListener("unload", () => {
       try {
         window.messageManager.removeMessageListener("hottip:selection", onSelection);

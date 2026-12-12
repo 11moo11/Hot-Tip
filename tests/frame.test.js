@@ -125,4 +125,30 @@ ok("mousedown cancels a pending report", t.sent.length === 2);
   ok("losing focus forgets held keys", d3.keys.length === 0);
 }
 
+// 11. key presses with text selected are reported as summon attempts
+{
+  t = run({ win: { getSelection: () => sel("still selected", { x: 1, y: 1, w: 5, h: 5 }) } });
+  t.fire("keydown", { key: "Alt", altKey: true }); t.flush();
+  const m = t.sent.filter((x) => x[0] === "hottip:selection");
+  ok("a key press with a selection sends a summon report", m.length === 1 && m[0][1].summon === true && m[0][1].mods.alt === true);
+  t.fire("keydown", { key: "Alt", altKey: true, repeat: true }); t.flush();
+  ok("auto-repeat does not resend", t.sent.filter((x) => x[0] === "hottip:selection").length === 1);
+  const t2 = run({ win: { getSelection: () => ({ isCollapsed: true, rangeCount: 0 }) } });
+  t2.fire("keydown", { key: "Alt", altKey: true }); t2.flush();
+  ok("a key press with no selection sends nothing", t2.sent.length === 0);
+  t.fire("mouseup", { button: 0 }); t.flush();
+  ok("a normal selection report is not marked as a summon", t.sent.filter((x) => x[0] === "hottip:selection").pop()[1].summon === false);
+}
+
+// 12. the browser window asks for the selection again
+{
+  t = run({ win: { getSelection: () => sel("recalled", { x: 4, y: 4, w: 8, h: 8 }) } });
+  t.listeners["hottip:recall"]({ data: { mods: { alt: true }, keys: ["x"] } });
+  const r = t.sent.find((x) => x[0] === "hottip:selection");
+  ok("recall replies with the selection and the key state it was given", r && r[1].text === "recalled" && r[1].summon === true && r[1].mods.alt === true && r[1].keys[0] === "x");
+  const t3 = run({ win: { getSelection: () => ({ isCollapsed: true, rangeCount: 0 }) } });
+  t3.listeners["hottip:recall"]({ data: {} });
+  ok("recall with nothing selected stays silent", t3.sent.length === 0);
+}
+
 process.exit(failed ? 1 : 0);

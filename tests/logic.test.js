@@ -15,9 +15,9 @@ function block(name) {
 }
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, labelFor, parseBinding, bindingMatches } = new Function(
+const { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, labelFor, parseBinding, bindingMatches, isEmptyBinding, resolveRecall } = new Function(
   "clamp",
-  block("logic") + "\nreturn { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, labelFor, parseBinding, bindingMatches };"
+  block("logic") + "\nreturn { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, labelFor, parseBinding, bindingMatches, isEmptyBinding, resolveRecall };"
 )(clamp);
 
 let failed = 0;
@@ -89,5 +89,14 @@ ok("a plain key must be held", bindingMatches(parseBinding("z"), st({}, ["z"])) 
 ok("modifier plus key", bindingMatches(parseBinding("alt+z"), st({ alt: true }, ["z"])) && !bindingMatches(parseBinding("alt+z"), st({ alt: true })));
 ok("'space' means the space key", parseBinding("space").keys[0] === " ");
 ok("missing state never matches a real binding", !bindingMatches(parseBinding("alt"), undefined));
+
+// re-summon key
+ok("an empty binding is empty", isEmptyBinding(parseBinding("")) && !isEmptyBinding(parseBinding("alt")) && !isEmptyBinding(parseBinding("z")));
+ok("'Same as summon' follows the summon key", resolveRecall("Same as summon", "alt") === "alt");
+ok("empty re-summon follows the summon key", resolveRecall("", "ctrl+shift") === "ctrl+shift" && resolveRecall(null, "cmd") === "cmd");
+ok("'same' in any case counts", resolveRecall("SAME AS SUMMON", "alt") === "alt" && resolveRecall("same", "alt") === "alt");
+ok("a typed key overrides the summon key", resolveRecall("cmd", "alt") === "cmd");
+ok("same-as-summon with no summon key is empty (nothing to press)", isEmptyBinding(parseBinding(resolveRecall("Same as summon", ""))));
+ok("a key starting with the letters 'same' is not mistaken for 'same as'", resolveRecall("sameness", "alt") === "sameness");
 
 process.exit(failed ? 1 : 0);

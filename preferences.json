@@ -13,9 +13,16 @@
   {
     "type": "string",
     "property": "zen.hottip-text.holdKey",
-    "label": "Hold this key while selecting to show the tooltip (empty = always show). Examples: alt, ctrl+shift, cmd",
+    "label": "Summon key: Hold this key while selecting to show the tooltip (empty = always show). Examples: alt, ctrl+shift, cmd",
     "defaultValue": "",
     "placeholder": "e.g. alt"
+  },
+  {
+    "type": "string",
+    "property": "zen.hottip-text.recallKey",
+    "label": "Re-summon key: Press this to bring the tooltip back while text is still selected, e.g. after closing Glance. Leave as \"Same as summon\" to use the summon key. Examples: alt, ctrl+shift, cmd",
+    "defaultValue": "Same as summon",
+    "placeholder": "Same as summon"
   },
   {
     "type": "dropdown",

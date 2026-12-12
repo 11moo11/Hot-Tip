@@ -1,0 +1,109 @@
+// Runs the browser-side show/summon decisions against mocks:  node tests/summon.test.js
+const fs = require("fs");
+const path = require("path");
+const src = fs.readFileSync(path.join(__dirname, "..", "hot-tip.uc.js"), "utf8");
+
+const lo = src.indexOf("// <logic>"), hi = src.indexOf("// </logic>");
+const logic = src.slice(lo, hi);
+const a = src.indexOf("  function summonText()");
+const b = src.indexOf("  function onClear(msg)");
+const region = src.slice(a, b);
+
+let failed = 0;
+const ok = (l, c) => { console.log((c ? "PASS" : "FAIL") + "  " + l); if (!c) failed++; };
+
+function setup(prefs) {
+  const calls = { show: [], hide: [], sent: [], logs: [] };
+  const state = { tipVisible: false, current: null };
+  const browser = { messageManager: { sendAsyncMessage: (n, d) => calls.sent.push([n, d]) } };
+  const env = {
+    clamp: (v, lo2, hi2) => Math.min(hi2, Math.max(lo2, v)),
+    strPref: (name, def) => (name in prefs.str ? prefs.str[name] : def === undefined ? "" : def),
+    pref: (n) => prefs.num[n],
+    TEXT_ROOT: "t.",
+    log: (m) => calls.logs.push(m),
+    showTip: (text, rect) => { calls.show.push(text); state.tipVisible = true; state.current = { text }; },
+    hideTip: (why) => { calls.hide.push(why); state.tipVisible = false; },
+    gBrowser: { selectedBrowser: browser },
+    getTip: () => ({ hasAttribute: () => state.tipVisible }),
+    getCurrent: () => state.current,
+  };
+  const body = logic + "\nlet heldKeys0;\n" + region.replace(/\btip\b/g, "getTip()").replace(/\bcurrent\b/g, "getCurrent()") +
+    "\nreturn { onSelection, onChromeKeydown, heldKeys };";
+  const api = new Function(...Object.keys(env), body)(...Object.values(env));
+  return { api, calls, state, browser };
+}
+
+const P = (str) => ({ str, num: { minLength: 2, maxLength: 500 } });
+const sel = (browser, extra) => ({ target: browser, data: Object.assign({ text: "hello", rect: { x: 0, y: 0, w: 1, h: 1 }, mods: {}, keys: [] }, extra) });
+
+// summon key
+let t = setup(P({ holdKey: "alt" }));
+t.api.onSelection(sel(t.browser, { mods: { alt: true } }));
+ok("selection with the summon key held shows the tooltip", t.calls.show.length === 1);
+t.api.onSelection(sel(t.browser, { mods: {} }));
+ok("selection without the summon key hides it", t.calls.show.length === 1 && t.calls.hide.includes("summon key not held"));
+
+// empty summon key = always show
+t = setup(P({ holdKey: "" }));
+t.api.onSelection(sel(t.browser, {}));
+ok("with no summon key every selection shows", t.calls.show.length === 1);
+
+// summon-type message (key press) with default "Same as summon"
+t = setup(P({ holdKey: "alt" }));
+t.api.onSelection(sel(t.browser, { summon: true, mods: { alt: true } }));
+ok("key press equal to the summon key re-summons (default recall)", t.calls.show.length === 1);
+t.api.onSelection(sel(t.browser, { summon: true, mods: { shift: true } }));
+ok("some other key press does nothing and does not hide", t.calls.show.length === 1 && t.calls.hide.length === 0);
+
+// summon-type message when recall is separate
+t = setup(P({ holdKey: "alt", recallKey: "cmd" }));
+t.api.onSelection(sel(t.browser, { summon: true, mods: { alt: true } }));
+ok("with a separate re-summon key, the summon key alone does not re-summon", t.calls.show.length === 0);
+t.api.onSelection(sel(t.browser, { summon: true, mods: { meta: true } }));
+ok("the re-summon key does", t.calls.show.length === 1);
+
+// no summon key and default recall: nothing to press
+t = setup(P({ holdKey: "" }));
+t.api.onSelection(sel(t.browser, { summon: true, mods: { alt: true } }));
+ok("no re-summon key means key presses never show it", t.calls.show.length === 0);
+
+// no duplicate when already showing the same text
+t = setup(P({ holdKey: "alt" }));
+t.api.onSelection(sel(t.browser, { summon: true, mods: { alt: true } }));
+t.api.onSelection(sel(t.browser, { summon: true, mods: { alt: true } }));
+ok("a second re-summon for the same visible text is ignored", t.calls.show.length === 1);
+
+// background tab ignored
+t = setup(P({ holdKey: "" }));
+t.api.onSelection({ target: {}, data: { text: "hello", rect: {}, mods: {}, keys: [] } });
+ok("selections from background tabs are ignored", t.calls.show.length === 0);
+
+// too short
+t = setup(P({ holdKey: "" }));
+t.api.onSelection(sel(t.browser, { text: "a", summon: false }));
+ok("length limits still apply", t.calls.show.length === 0);
+
+// chrome keydown
+t = setup(P({ holdKey: "alt" }));
+t.api.onChromeKeydown({ key: "Alt", altKey: true });
+ok("re-summon key in the browser window asks the page for the selection", t.calls.sent.length === 1 && t.calls.sent[0][0] === "hottip:recall" && t.calls.sent[0][1].mods.alt === true);
+t.api.onChromeKeydown({ key: "Alt", altKey: true, repeat: true });
+ok("auto-repeat is ignored", t.calls.sent.length === 1);
+t.api.onChromeKeydown({ key: "x" });
+ok("other keys are ignored", t.calls.sent.length === 1);
+t.state.tipVisible = true;
+t.api.onChromeKeydown({ key: "Alt", altKey: true });
+ok("nothing is requested while the tooltip is already up", t.calls.sent.length === 1);
+
+t = setup(P({ holdKey: "" }));
+t.api.onChromeKeydown({ key: "Alt", altKey: true });
+ok("with no re-summon key the browser window never asks", t.calls.sent.length === 0);
+
+t = setup(P({ holdKey: "alt+z" }));
+t.api.onChromeKeydown({ key: "Alt", altKey: true });
+ok("a combo waits for every part", t.calls.sent.length === 0);
+t.api.onChromeKeydown({ key: "z", altKey: true });
+ok("the last part of a combo triggers it", t.calls.sent.length === 1);
+
+process.exit(failed ? 1 : 0);
