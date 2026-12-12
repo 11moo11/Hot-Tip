@@ -462,7 +462,11 @@
       const v = parseNumber(g[1]);
       const tok = g[2].replace(/\s+/g, " ");
       const unit = UNIT_TOKENS[tok] || UNIT_TOKENS[tok.toLowerCase()] || UNIT_TOKENS[tok.replace(/ /g, "")];
-      if (Number.isFinite(v) && unit) { found.push({ index: g.index, value: v, unit }); break; }
+      if (Number.isFinite(v) && unit) {
+        // "1h 56m" and "2m 30s" are durations, not metres.
+        if (unit === "m" && (/\d\s?(?:h|hr|hrs|hours?)\s?$/i.test(s.slice(0, g.index)) || /^\s?\d+\s?(?:s|secs?|seconds?)(?![A-Za-z])/i.test(s.slice(g.index + g[0].length)))) continue;
+        found.push({ index: g.index, value: v, unit }); break;
+      }
     }
     if (!found.length) return null;
     found.sort((a, b) => a.index - b.index);

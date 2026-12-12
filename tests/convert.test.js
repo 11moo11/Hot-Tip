@@ -53,6 +53,8 @@ ok("formatMoney JPY has no decimals", L.formatMoney(1234.4, "JPY", "en-US").repl
 
 // ---- measurement detection
 const f = (t) => L.findMeasurement(t);
+ok("1h 56m is a duration", f("1h 56m") === null && f("2 hrs 5m") === null && f("2m 30s") === null);
+ok("5m and 5 m still metres", f("5m").unit === "m" && f("a 5 m wall").unit === "m");
 ok("5 km", f("5 km").unit === "km" && f("5 km").value === 5);
 ok("5km (no space)", f("5km").unit === "km");
 ok("3.5 miles", f("3.5 miles").unit === "mi" && f("3.5 miles").value === 3.5);
