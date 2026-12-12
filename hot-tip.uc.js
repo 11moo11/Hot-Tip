@@ -373,6 +373,12 @@
     }
     return out;
   }
+  // Is the selection essentially a list of numbers (a column, or numbers separated by spaces, commas, "+")? Words,
+  // brackets and other punctuation mean the numbers are something else: a rating with its review count "4.9 (9)",
+  // "page 3 of 12", "4.9 out of 5", "100 - 25". Summing those would give a meaningless total.
+  function isNumberList(text) {
+    return /^[\s,;+|\u2022\u00b7]*$/.test(String(text == null ? "" : text).replace(NUM_TOKEN, " "));
+  }
   // Sum without floating-point dust (19.9 + 14 + 33.9 is 67.80000000000001 in JS): rounded to the most decimals any
   // of the inputs had.
   function sumValues(values, decimalsList) {
@@ -499,8 +505,8 @@
   //   { type: "static", text, copy }                 -> ready now
   //   { type: "money", items: [{ amount, code }], to, prefix }  -> needs exchange rates (see moneyResult)
   // Money wins over a measurement when it comes first. Several amounts in one currency are added up (and the total
-  // converted); amounts in different currencies are never added together. With no money or measurement, several plain
-  // numbers are just added up.
+  // converted); amounts in different currencies are never added together. With no money or measurement, a selection
+  // that is just a list of numbers is added up.
   // opts: { money, units, sums, currency (target code), system ("metric"|"imperial"), locale }
   function pickConversions(text, opts) {
     const moneyAll = opts.money ? findAllMoney(text) : [];
@@ -532,7 +538,7 @@
       const r = convertMeasurement(meas, opts.system, opts.locale);
       return r ? [{ type: "static", text: "\u2248 " + r.text, copy: r.text }] : [];
     }
-    if (opts.sums) {
+    if (opts.sums && isNumberList(text)) {
       const nums = findNumbers(text);
       if (nums.length >= 2) {
         const { total, decimals } = sumValues(nums.map((n) => n.value), nums.map((n) => n.decimals));

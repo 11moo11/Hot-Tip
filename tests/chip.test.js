@@ -200,12 +200,15 @@ const rect = { x: 400, y: 400, w: 100, h: 20 };
   t.api.showTip("12\n30\n8.5", rect, browser);
   ok("the number sum can be switched off", t.api.getTip().chips().length === 0);
   t = setup({ fetchImpl: okRates });
+  t.api.showTip("4.9 (9)", rect, browser);
+  ok("a star rating with its review count gets no chip at all (the screenshot case)", t.api.getTip().chips().length === 0 && t.fetches() === 0);
+  t = setup({ fetchImpl: okRates });
   t.api.showTip("just 7 apples", rect, browser);
   ok("a single number gets no sum", t.api.getTip().chips().length === 0);
   t = setup({ prefs: { convertMoney: false }, fetchImpl: okRates });
   t.api.showTip(totals, rect, browser);
   cs = t.api.getTip().chips();
-  ok("with money switched off the amounts are plain numbers, so the plain sum still applies (no currency, no lookup)", cs.length === 1 && label(cs[0]) === "\u03a3 67.8" && t.fetches() === 0);
+  ok("with money switched off, a labelled money list is not just numbers, so nothing is summed", cs.length === 0 && t.fetches() === 0);
 
   process.exit(failed ? 1 : 0);
 

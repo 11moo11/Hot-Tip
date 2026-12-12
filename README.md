@@ -49,8 +49,10 @@ chip to copy its value. If the selection has none of these, no chip appears at a
 - **Different currencies are never added together.** Adding them would be a guess, and it would double count a price that is
   shown twice (`£67.80 ($84.75)`). Instead each currency is handled on its own: its own total (if it has two or more
   amounts) and its own conversion, up to three currencies.
-- **Several plain numbers are added up** (`Σ 50.5`), for example a column of figures. Numbers stuck to words (`A4`, `5th`),
-  times (`12:30`), dates and fractions are ignored. With only one number you get nothing.
+- **A list of numbers is added up** (`Σ 50.5`): a column of figures, or numbers separated by spaces, commas or `+`. The
+  selection has to be just numbers. Anything with words or brackets is left alone, so a rating with its review count
+  (`4.9 (9)`), `4.9 out of 5`, `page 3 of 12` or `100 - 25` give no total. Times, dates and numbers stuck to words
+  (`A4`, `5th`) are ignored too, and one number on its own gives nothing.
 - **Measurements** cover length, weight, volume, speed and temperature (`5 km`, `6'2"`, `12 lbs`, `250 mL`, `60 mph`,
   `72°F`). They convert into **Convert measurements into**: Auto (imperial for the US, Liberia and Myanmar, metric
   elsewhere), Metric or Imperial. Nothing shows if the value is already in that system. Only the first measurement is used.

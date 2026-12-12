@@ -5,7 +5,7 @@ const src = fs.readFileSync(path.join(__dirname, "..", "hot-tip.uc.js"), "utf8")
 const a = src.indexOf("// <logic>"), b = src.indexOf("// </logic>");
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const L = new Function("clamp", src.slice(a, b) + `
-return { parseNumber, findMoney, findAllMoney, findNumbers, sumValues, formatPlain, pickConversions, convertMoney, formatMoney, findMeasurement, convertMeasurement, formatNumber,
+return { isNumberList, parseNumber, findMoney, findAllMoney, findNumbers, sumValues, formatPlain, pickConversions, convertMoney, formatMoney, findMeasurement, convertMeasurement, formatNumber,
   moneyResult, resolveTargetCurrency, resolveSystem, regionOf };`)(clamp);
 
 let failed = 0;
@@ -158,6 +158,15 @@ ok("money switched off also switches off money totals", pick(totals, { money: fa
 p = pick("12\n30\n8.5");
 ok("several plain numbers are added up", p.length === 1 && p[0].type === "static" && p[0].text === "\u03a3 50.5" && p[0].copy === "50.5");
 ok("one plain number is left alone", pick("42").length === 0);
+ok("a rating with its review count is not summed (4.9 (9))", pick("4.9 (9)").length === 0);
+ok("a rating out of five is not summed", pick("4.9 out of 5").length === 0);
+ok("page numbers are not summed", pick("page 3 of 12").length === 0);
+ok("a subtraction is not summed", pick("100 - 25").length === 0);
+ok("numbers inside a sentence are not summed", pick("I bought 3 apples and 4 pears").length === 0);
+ok("a comma separated run is summed", pick("12, 30, 8.5")[0].text === "\u03a3 50.5");
+ok("numbers joined by plus signs are summed", pick("12 + 30 + 8")[0].text === "\u03a3 50");
+ok("numbers on one line separated by spaces are summed", pick("12 30 8.5")[0].text === "\u03a3 50.5");
+ok("isNumberList accepts lists and rejects everything else", L.isNumberList("1\n2\n3") && L.isNumberList("1, 2; 3") && !L.isNumberList("1 (2)") && !L.isNumberList("1 and 2") && !L.isNumberList("A4 5"));
 ok("summing can be switched off", pick("12\n30\n8.5", { sums: false }).length === 0);
 ok("numbers with a unit use the measurement path, not a sum", pick("5 km and 3 km", { system: "imperial" })[0].text === "\u2248 3.11 mi");
 ok("money beats a plain-number sum", pick("1 2 3 and $4")[0].type === "money");
