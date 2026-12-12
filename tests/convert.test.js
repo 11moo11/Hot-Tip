@@ -5,8 +5,8 @@ const src = fs.readFileSync(path.join(__dirname, "..", "hot-tip.uc.js"), "utf8")
 const a = src.indexOf("// <logic>"), b = src.indexOf("// </logic>");
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const L = new Function("clamp", src.slice(a, b) + `
-return { parseNumber, findMoney, convertMoney, formatMoney, findMeasurement, convertMeasurement, formatNumber,
-  pickConversion, moneyResult, resolveTargetCurrency, resolveSystem, regionOf };`)(clamp);
+return { parseNumber, findMoney, findAllMoney, findNumbers, sumValues, formatPlain, pickConversions, convertMoney, formatMoney, findMeasurement, convertMeasurement, formatNumber,
+  moneyResult, resolveTargetCurrency, resolveSystem, regionOf };`)(clamp);
 
 let failed = 0;
 const ok = (l, c) => { console.log((c ? "PASS" : "FAIL") + "  " + l); if (!c) failed++; };
@@ -100,21 +100,71 @@ ok("60 mph to metric = 96.6 km/h", c("60 mph", "metric").text === "96.6 km/h");
 ok("72°F to metric = 22.2°C", c("72°F", "metric").text === "22.2°C");
 ok("already in the target system gives nothing", c("5 km", "metric") === null && c("5 miles", "imperial") === null && c("20°C", "metric") === null);
 
+// ---- several amounts
+const all = (t) => L.findAllMoney(t).map((x) => x.code + x.amount).join(",");
+ok("a column of amounts, one per line (the checkout example)", all("Subtotal:\n\u00a319.90\nShipping:\n\u00a314.00\nCoupon Code:\nAdd Coupon\nGrand total:\n\u00a333.90") === "GBP19.9,GBP14,GBP33.9");
+ok("amounts on one line", all("\u00a319.90 \u00a314.00 \u00a333.90") === "GBP19.9,GBP14,GBP33.9");
+ok("a number with both a leading and a trailing currency counts once", all("\u00a314.00 GBP") === "GBP14");
+ok("a currency sign on the next line is not taken as this number's currency", all("19.90\n\u00a314.00") === "GBP14");
+ok("mixed currencies are kept apart", all("$10 and \u20ac20") === "USD10,EUR20");
+ok("a trailing-currency list", all("10 EUR, 20 EUR, 5 EUR") === "EUR10,EUR20,EUR5");
+
+// ---- plain numbers
+const nums = (t) => L.findNumbers(t).map((x) => x.value).join(",");
+ok("numbers one per line", nums("12\n30\n8.5") === "12,30,8.5");
+ok("thousands separators", nums("1,200 and 3,400.50") === "1200,3400.5");
+ok("negative numbers", nums("100 -25") === "100,-25");
+ok("numbers glued to words are not numbers", nums("A4 mp3 5th x2") === "");
+ok("times are not numbers", nums("at 12:30 sharp") === "");
+ok("dates are not numbers", nums("on 2024-12-12 and 12/12/2024") === "");
+ok("a sentence-ending full stop is fine", nums("it was 5. then 7.") === "5,7");
+const sv = L.sumValues([19.9, 14, 33.9], [1, 0, 1]);
+ok("no floating point dust: 19.9 + 14 + 33.9 = 67.8", sv.total === 67.8 && sv.decimals === 1);
+ok("integers stay integers", L.sumValues([1, 2, 3], [0, 0, 0]).total === 6);
+ok("formatPlain trims trailing zeros and groups digits", L.formatPlain(1234.5, 1, "en-US") === "1,234.5" && L.formatPlain(6, 0, "en-US") === "6");
+
 // ---- picking
-const base = { money: true, units: true, currency: "EUR", system: "imperial", locale: "en-US" };
-let p = L.pickConversion("It costs $25", base);
-ok("money gives a pending conversion", p && p.type === "money" && p.from === "USD" && p.to === "EUR" && p.amount === 25);
-ok("same currency as the target gives nothing", L.pickConversion("It costs €25", base) === null);
-p = L.pickConversion("a 5 km run", base);
-ok("measurement gives a ready chip with a copy value", p && p.type === "unit" && p.text === "≈ 3.11 mi" && p.copy === "3.11 mi");
-ok("money switched off ignores money", L.pickConversion("$25", Object.assign({}, base, { money: false })) === null);
-ok("units switched off ignores units", L.pickConversion("5 km", Object.assign({}, base, { units: false })) === null);
-ok("nothing to convert gives nothing", L.pickConversion("hello world", base) === null);
-ok("the earlier of money and measurement wins", L.pickConversion("5 km for $25", base).type === "unit" && L.pickConversion("$25 for 5 km", base).type === "money");
-ok("$5m is money, not meters", L.pickConversion("$5m", base).type === "money");
-p = L.moneyResult({ amount: 100, from: "USD", to: "EUR" }, rates, "en-US");
-ok("moneyResult formats with the target currency", p && p.text === "≈ €90.00" && p.copy === "€90.00");
-ok("moneyResult with missing rates is null", L.moneyResult({ amount: 1, from: "USD", to: "XXX" }, rates, "en-US") === null);
+const base = { money: true, units: true, sums: true, currency: "EUR", system: "imperial", locale: "en-US" };
+const pick = (t, o) => L.pickConversions(t, Object.assign({}, base, o));
+let p = pick("It costs $25");
+ok("one amount gives a pending conversion", p.length === 1 && p[0].type === "money" && p[0].items[0].code === "USD" && p[0].items[0].amount === 25 && p[0].to === "EUR" && p[0].prefix === "\u2248");
+ok("same currency as the target gives nothing", pick("It costs \u20ac25").length === 0);
+p = pick("a 5 km run");
+ok("a measurement gives a ready chip with a copy value", p.length === 1 && p[0].type === "static" && p[0].text === "\u2248 3.11 mi" && p[0].copy === "3.11 mi");
+ok("money switched off ignores money", pick("$25", { money: false }).length === 0);
+ok("units switched off ignores units", pick("5 km", { units: false }).length === 0);
+ok("nothing to convert gives nothing", pick("hello world").length === 0);
+ok("the earlier of money and measurement wins", pick("5 km for $25")[0].type === "static" && pick("$25 for 5 km")[0].type === "money");
+ok("$5m is money, not meters", pick("$5m")[0].type === "money");
+
+// sums of money
+const totals = "Subtotal:\n\u00a319.90\nShipping:\n\u00a314.00\nGrand total:\n\u00a333.90";
+p = pick(totals);
+ok("several amounts in another currency: a total plus its conversion", p.length === 2 && p[0].type === "static" && p[0].text === "\u03a3 \u00a367.80" && p[0].copy === "\u00a367.80");
+ok("the conversion is of the total", p[1].type === "money" && p[1].items.length === 1 && p[1].items[0].code === "GBP" && p[1].items[0].amount === 67.8 && p[1].to === "EUR" && p[1].prefix === "\u2248");
+p = pick(totals, { currency: "GBP" });
+ok("several amounts already in your currency: just the total", p.length === 1 && p[0].text === "\u03a3 \u00a367.80");
+p = pick("$10 and \u20ac20 and \u00a35", { currency: "EUR" });
+ok("mixed currencies: one chip converting every amount into yours and adding them", p.length === 1 && p[0].type === "money" && p[0].items.length === 3 && p[0].prefix === "\u03a3 \u2248" && p[0].to === "EUR");
+ok("money switched off also switches off money totals", pick(totals, { money: false }).length === 0 || pick(totals, { money: false })[0].text.indexOf("\u00a3") === -1);
+
+// sums of plain numbers
+p = pick("12\n30\n8.5");
+ok("several plain numbers are added up", p.length === 1 && p[0].type === "static" && p[0].text === "\u03a3 50.5" && p[0].copy === "50.5");
+ok("one plain number is left alone", pick("42").length === 0);
+ok("summing can be switched off", pick("12\n30\n8.5", { sums: false }).length === 0);
+ok("numbers with a unit use the measurement path, not a sum", pick("5 km and 3 km", { system: "imperial" })[0].text === "\u2248 3.11 mi");
+ok("money beats a plain-number sum", pick("1 2 3 and $4")[0].type === "money");
+ok("prose with one number gives nothing", pick("I have 3 apples").length === 0);
+ok("large sums are grouped", pick("1,200\n3,400.50")[0].text === "\u03a3 4,600.5");
+
+// finishing a money chip
+const R = (det) => L.moneyResult(det, rates, "en-US");
+p = R({ items: [{ amount: 100, code: "USD" }], to: "EUR", prefix: "\u2248" });
+ok("moneyResult formats with the target currency", p && p.text === "\u2248 \u20ac90.00" && p.copy === "\u20ac90.00");
+p = R({ items: [{ amount: 100, code: "USD" }, { amount: 90, code: "EUR" }, { amount: 80, code: "GBP" }], to: "EUR", prefix: "\u03a3 \u2248" });
+ok("several amounts are each converted, then added (90 + 90 + 90)", p && p.text === "\u03a3 \u2248 \u20ac270.00" && p.copy === "\u20ac270.00");
+ok("moneyResult with a missing rate is null", R({ items: [{ amount: 1, code: "USD" }, { amount: 1, code: "XXX" }], to: "EUR", prefix: "\u2248" }) === null);
 
 // ---- settings resolution
 ok("Auto currency from region", L.resolveTargetCurrency("Auto", "GB") === "GBP" && L.resolveTargetCurrency("", "DE") === "EUR" && L.resolveTargetCurrency("auto", "ZZ") === "USD");

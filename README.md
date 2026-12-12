@@ -35,24 +35,30 @@ How it works: the tooltip makes the page fire a real context-menu event on your 
 Firefox sets the menu up, and cancels the menu so nothing flashes on screen. An item that isn't available for the
 current selection shows "Unavailable" on its button.
 
-## Money and measurement converters
+## Converters and totals
 
-When the selection contains an amount of money or a measurement, a small chip appears next to your Hot Tips with the
-converted value (for example `≈ €22.50` or `≈ 3.11 mi`). Click it to copy the result. If the selection has neither, the
-chip doesn't appear at all.
+When the selection contains money, a measurement or several numbers, small chips appear next to your Hot Tips. Click a
+chip to copy its value. If the selection has none of these, no chip appears at all.
 
 - **Money** is recognised from a symbol or code: `$25`, `€30,50`, `£1,200.50`, `25 EUR`, `100 euros`, `$5m`, `$2.5k`,
   `C$40`, `A$40`. It converts into the currency set in **Convert money into** (default **Auto**: the currency of your
   system's region). A bare `$` means US dollars. Nothing shows if the amount is already in your currency.
+- **Several amounts of money are added up.** Select a whole checkout summary and you get a `Σ £67.80` chip with the total, plus
+  a second chip with that total converted (`≈ $84.75`). If the amounts are already in your currency you only get the
+  total. If they are in different currencies, each is converted into yours and added into one `Σ ≈` chip. The selection
+  can include labels and other text; only the amounts are used.
+- **Several plain numbers are added up** (`Σ 50.5`), for example a column of figures. Numbers stuck to words (`A4`, `5th`),
+  times (`12:30`), dates and fractions are ignored. With only one number you get nothing.
 - **Measurements** cover length, weight, volume, speed and temperature (`5 km`, `6'2"`, `12 lbs`, `250 mL`, `60 mph`,
   `72°F`). They convert into **Convert measurements into**: Auto (imperial for the US, Liberia and Myanmar, metric
-  elsewhere), Metric or Imperial. Nothing shows if the value is already in that system.
-- Each has its own on/off checkbox in the **Converters** section. If you turn both off, nothing is looked up.
-- **Privacy:** measurements are converted on your machine. For money, the mod downloads a table of exchange rates from
-  [open.er-api.com](https://open.er-api.com/) the first time you select an amount and then reuses it for 6 hours. The
-  request contains nothing about your selection (not the text, not even the currency): it is the same download for
-  everyone.
-- Only the first amount or measurement in a selection is converted.
+  elsewhere), Metric or Imperial. Nothing shows if the value is already in that system. Only the first measurement is used.
+- If a selection has both, whichever comes first wins; money amounts and measurements are never mixed into one total.
+- Each has its own on/off checkbox in the **Converters** section (money and money totals, measurements, number sums). If
+  you turn them all off, nothing is looked up.
+- **Privacy:** measurements and sums are worked out on your machine. For money, the mod downloads a table of exchange
+  rates from [open.er-api.com](https://open.er-api.com/) the first time you select an amount and then reuses it for 6
+  hours. The request contains nothing about your selection (not the text, not even the currency): it is the same download
+  for everyone.
 
 ## Summon key and re-summon key
 
@@ -77,7 +83,7 @@ Open the mod's settings on the Sine mods page. Changes apply instantly. Every se
 
 | Setting | Pref | Default |
 | --- | --- | --- |
-| Convert money / measurements | `convertMoney`, `convertUnits` | on |
+| Convert money (and total several amounts) / convert measurements / add up several numbers | `convertMoney`, `convertUnits`, `sumNumbers` | on |
 | Convert money into | `zen.hottip-text.targetCurrency` (its own namespace) | Auto |
 | Convert measurements into | `unitSystem` | Auto (0 = Auto, 1 = Metric, 2 = Imperial) |
 | Summon key | `zen.hottip-text.holdKey` (its own namespace) | empty = always show |

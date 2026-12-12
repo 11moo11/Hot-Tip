@@ -32,6 +32,7 @@
     // Converters: a chip next to the Hot Tips, only when the selection contains money or a measurement.
     convertMoney: true,
     convertUnits: true,
+    sumNumbers: true,   // add up a selection of several plain numbers
     unitSystem: 0,      // 0 = Auto (from the system region), 1 = Metric, 2 = Imperial
   };
   const FLAG_ITEMS = {
@@ -322,7 +323,7 @@
   const CODE_RE = CURRENCY_CODES.join("|");
   const MONEY_PREFIX = new RegExp("(" + SYM_RE + "|\\b(?:" + CODE_RE + "))\\s?(" + MONEY_NUM + ")" + MONEY_MULT, "g");
   const MONEY_SUFFIX = new RegExp(
-    "(?<![\\w.,])(" + MONEY_NUM + ")" + MONEY_MULT + "\\s?(" + SYM_RE + "|(?:" + CODE_RE + ")\\b|[Ee]uros?\\b|[Dd]ollars?\\b|[Yy]en\\b)", "g");
+    "(?<![\\w.,])(" + MONEY_NUM + ")" + MONEY_MULT + "[ \\u00a0]?(" + SYM_RE + "|(?:" + CODE_RE + ")\\b|[Ee]uros?\\b|[Dd]ollars?\\b|[Yy]en\\b)", "g");
   const MULT = { k: 1e3, K: 1e3, thousand: 1e3, m: 1e6, M: 1e6, million: 1e6, bn: 1e9, B: 1e9, billion: 1e9 };
 
   function codeFor(token) {
@@ -330,9 +331,11 @@
   }
 
   // First money amount in the text: { index, amount, code } or null. "$" means US dollars.
-  function findMoney(text) {
+  // Every money amount in the text, in order: [{ index, end, amount, code }]. A number matched by both a leading and
+  // a trailing currency ("£14.00 GBP") is counted once.
+  function findAllMoney(text) {
     const s = String(text == null ? "" : text);
-    let best = null;
+    const found = [];
     for (const [re, sym, num, mult] of [[MONEY_PREFIX, 1, 2, 3], [MONEY_SUFFIX, 3, 1, 2]]) {
       re.lastIndex = 0;
       for (const m of s.matchAll(re)) {
@@ -340,11 +343,49 @@
         let amount = parseNumber(m[num]);
         if (!code || !Number.isFinite(amount)) continue;
         if (m[mult]) amount *= MULT[m[mult]];
-        if (!best || m.index < best.index) best = { index: m.index, amount, code };
-        break;
+        found.push({ index: m.index, end: m.index + m[0].length, amount, code });
       }
     }
-    return best;
+    found.sort((x, y) => x.index - y.index || y.end - x.end);
+    const out = [];
+    let lastEnd = -1;
+    for (const f of found) {
+      if (f.index >= lastEnd) {
+        out.push(f);
+        lastEnd = f.end;
+      }
+    }
+    return out;
+  }
+  function findMoney(text) {
+    return findAllMoney(text)[0] || null;
+  }
+
+  // Plain numbers in the text (not parts of words, times, dates or fractions): [{ value, decimals }].
+  const NUM_TOKEN = /(?<![\w.:/]|\d-)-?(?:\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:[.,]\d+)?)(?![\w:/]|[.,]\d|-\d)/g;
+  function findNumbers(text) {
+    const out = [];
+    for (const m of String(text == null ? "" : text).matchAll(NUM_TOKEN)) {
+      const value = parseNumber(m[0]);
+      if (!Number.isFinite(value)) continue;
+      const str = String(value);
+      out.push({ value, decimals: str.includes(".") ? str.split(".")[1].length : 0 });
+    }
+    return out;
+  }
+  // Sum without floating-point dust (19.9 + 14 + 33.9 is 67.80000000000001 in JS): rounded to the most decimals any
+  // of the inputs had.
+  function sumValues(values, decimalsList) {
+    const d = Math.min(8, Math.max(0, ...decimalsList));
+    const f = Math.pow(10, d);
+    return { total: Math.round(values.reduce((a, v) => a + v, 0) * f) / f, decimals: d };
+  }
+  function formatPlain(n, decimals, locale) {
+    try {
+      return new Intl.NumberFormat(locale || "en-US", { minimumFractionDigits: 0, maximumFractionDigits: decimals }).format(n);
+    } catch (e) {
+      return String(n);
+    }
   }
 
   // rates: units of each currency per 1 USD (the shape the rate service returns).
@@ -454,30 +495,57 @@
     return { text: formatNumber(value, locale) + " " + label };
   }
 
-  // What to show for a selection, if anything: the earliest money amount or measurement.
-  //   { type: "unit", text, copy }                      -> ready now
-  //   { type: "money", amount, from, to }               -> needs exchange rates (see moneyResult)
-  // opts: { money, units, currency (target code), system ("metric"|"imperial"), locale }
-  function pickConversion(text, opts) {
-    const money = opts.money ? findMoney(text) : null;
+  // What to show for a selection: a list of chips, possibly empty.
+  //   { type: "static", text, copy }                 -> ready now
+  //   { type: "money", items: [{ amount, code }], to, prefix }  -> needs exchange rates (see moneyResult)
+  // Money wins over a measurement when it comes first. Several amounts are added up (and the total converted); with
+  // no money or measurement, several plain numbers are just added up.
+  // opts: { money, units, sums, currency (target code), system ("metric"|"imperial"), locale }
+  function pickConversions(text, opts) {
+    const moneyAll = opts.money ? findAllMoney(text) : [];
     const meas = opts.units ? findMeasurement(text) : null;
+    const money = moneyAll[0];
     if (money && (!meas || money.index <= meas.index)) {
-      if (money.code === opts.currency) return null;
-      return { type: "money", amount: money.amount, from: money.code, to: opts.currency };
+      const items = moneyAll.map((m) => ({ amount: m.amount, code: m.code }));
+      const codes = Array.from(new Set(items.map((i) => i.code)));
+      if (items.length === 1) {
+        return money.code === opts.currency ? [] : [{ type: "money", items, to: opts.currency, prefix: "\u2248" }];
+      }
+      if (codes.length === 1) {
+        const code = codes[0];
+        const { total } = sumValues(items.map((i) => i.amount), [2]);
+        const shown = formatMoney(total, code, opts.locale);
+        const chips = [{ type: "static", text: "\u03a3 " + shown, copy: shown }];
+        if (code !== opts.currency) chips.push({ type: "money", items: [{ amount: total, code }], to: opts.currency, prefix: "\u2248" });
+        return chips;
+      }
+      return [{ type: "money", items, to: opts.currency, prefix: "\u03a3 \u2248" }];
     }
     if (meas) {
       const r = convertMeasurement(meas, opts.system, opts.locale);
-      return r ? { type: "unit", text: "≈ " + r.text, copy: r.text } : null;
+      return r ? [{ type: "static", text: "\u2248 " + r.text, copy: r.text }] : [];
     }
-    return null;
+    if (opts.sums) {
+      const nums = findNumbers(text);
+      if (nums.length >= 2) {
+        const { total, decimals } = sumValues(nums.map((n) => n.value), nums.map((n) => n.decimals));
+        const shown = formatPlain(total, decimals, opts.locale);
+        return [{ type: "static", text: "\u03a3 " + shown, copy: shown }];
+      }
+    }
+    return [];
   }
 
-  // Finish a money conversion once rates are known: { text, copy } or null.
+  // Finish a money chip once rates are known: { text, copy } or null. Several items are each converted, then added.
   function moneyResult(det, rates, locale) {
-    const v = convertMoney(det.amount, det.from, det.to, rates);
-    if (v == null || !Number.isFinite(v)) return null;
-    const out = formatMoney(v, det.to, locale);
-    return { text: "≈ " + out, copy: out };
+    let total = 0;
+    for (const it of det.items) {
+      const v = convertMoney(it.amount, it.code, det.to, rates);
+      if (v == null || !Number.isFinite(v)) return null;
+      total += v;
+    }
+    const out = formatMoney(total, det.to, locale);
+    return { text: det.prefix + " " + out, copy: out };
   }
   // </logic>
 
@@ -755,11 +823,12 @@
     return ratesInFlight;
   }
 
-  function conversionFor(text) {
+  function conversionsFor(text) {
     const region = userRegion();
-    return pickConversion(text, {
+    return pickConversions(text, {
       money: pref("convertMoney"),
       units: pref("convertUnits"),
+      sums: pref("sumNumbers"),
       currency: resolveTargetCurrency(strPref("targetCurrency", "Auto", TEXT_ROOT), region),
       system: resolveSystem(pref("unitSystem"), region),
       locale: userLocale()
@@ -770,8 +839,8 @@
   let showSeq = 0; // bumps on every show; late exchange rates for an older selection are ignored
   function ensureTip(text) {
     const items = pinnedItems();
-    const conv = text ? conversionFor(text) : null;
-    if (!items.length && !conv) return null;
+    const convs = text ? conversionsFor(text) : [];
+    if (!items.length && !convs.length) return null;
     if (!tip || !tip.isConnected) {
       tip = h("div", null, { id: TIP_ID, role: "toolbar" });
       // Keep the page's selection and focus: don't let a press on the tooltip take them.
@@ -784,43 +853,47 @@
       if (i) tip.appendChild(h("div", "hot-tip-sep"));
       tip.appendChild(button(it.id, it.label));
     });
-    if (conv) {
-      const sep = items.length ? h("div", "hot-tip-sep") : null;
-      const chip = h("div", "hot-tip-btn hot-tip-conv", { "hot-tip-action": "conv", role: "button" });
-      const label = h("span", "hot-tip-label");
-      chip.appendChild(label);
-      if (sep) tip.appendChild(sep);
-      tip.appendChild(chip);
-      if (conv.type === "unit") {
-        label.textContent = conv.text;
-        chip.setAttribute("hot-tip-copy", conv.copy);
-      } else {
-        // Money: show a placeholder, then fill it in (or remove it) once the rates arrive.
-        label.textContent = "\u2248 \u2026";
-        const seq = showSeq + 1; // showTip bumps showSeq right after this returns
-        getRates().then((rates) => {
-          if (seq !== showSeq || !chip.isConnected) return;
-          const r = moneyResult(conv, rates, userLocale());
-          if (r) {
-            label.textContent = r.text;
-            chip.setAttribute("hot-tip-copy", r.copy);
-          } else {
-            log("no rate for " + conv.from + " or " + conv.to + "; removing the converter chip");
-            chip.remove();
-            if (sep) sep.remove();
-          }
-          replaceTip();
-        }).catch((err) => {
-          if (seq !== showSeq || !chip.isConnected) return;
-          log("exchange rates unavailable: " + err, true);
-          chip.remove();
-          if (sep) sep.remove();
-          replaceTip();
-        });
-      }
-    }
+    const seq = showSeq + 1; // showTip bumps showSeq right after this returns
+    for (const conv of convs) addChip(conv, seq);
     tip.appendChild(h("div", "hot-tip-arrow"));
     return tip;
+  }
+
+  // One converter/sum chip after whatever is already in the tooltip.
+  function addChip(conv, seq) {
+    const sep = tip.children.length ? h("div", "hot-tip-sep") : null;
+    const chip = h("div", "hot-tip-btn hot-tip-conv", { "hot-tip-action": "conv", role: "button" });
+    const label = h("span", "hot-tip-label");
+    chip.appendChild(label);
+    if (sep) tip.appendChild(sep);
+    tip.appendChild(chip);
+    if (conv.type === "static") {
+      label.textContent = conv.text;
+      chip.setAttribute("hot-tip-copy", conv.copy);
+      return;
+    }
+    // Money: show a placeholder, then fill it in (or remove it) once the rates arrive.
+    label.textContent = conv.prefix + " \u2026";
+    const drop = () => {
+      chip.remove();
+      if (sep) sep.remove();
+      replaceTip();
+    };
+    getRates().then((rates) => {
+      if (seq !== showSeq || !chip.isConnected) return;
+      const r = moneyResult(conv, rates, userLocale());
+      if (!r) {
+        log("no rate for one of " + conv.items.map((i) => i.code).join(", ") + " or " + conv.to + "; removing the chip");
+        return drop();
+      }
+      label.textContent = r.text;
+      chip.setAttribute("hot-tip-copy", r.copy);
+      replaceTip();
+    }).catch((err) => {
+      if (seq !== showSeq || !chip.isConnected) return;
+      log("exchange rates unavailable: " + err, true);
+      drop();
+    });
   }
 
   function hideTip(why) {

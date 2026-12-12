@@ -28,7 +28,7 @@ const ok = (l, c) => { console.log((c ? "PASS" : "FAIL") + "  " + l); if (!c) fa
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 function setup({ prefs = {}, str = {}, fetchImpl, region = "en-US" } = {}) {
-  const num = Object.assign({ convertMoney: true, convertUnits: true, unitSystem: 0, pinSearch: true, pinCopy: true }, prefs);
+  const num = Object.assign({ convertMoney: true, convertUnits: true, sumNumbers: true, unitSystem: 0, pinSearch: true, pinCopy: true }, prefs);
   const text = Object.assign({ targetCurrency: "EUR", ids: "" }, str);
   const root = new El("root");
   const logs = [];
@@ -144,5 +144,62 @@ const rect = { x: 400, y: 400, w: 100, h: 20 };
   t.api.showTip("hello", rect, browser);
   ok("with every pin off and nothing to convert, nothing shows", t.api.getTip() === null || !t.api.getTip().hasAttribute("hot-tip-visible"));
 
+  // ---- sums
+  const label = (c) => c.querySelector("hot-tip-label").textContent;
+  const totals = "Subtotal:\n\u00a319.90\nShipping:\n\u00a314.00\nCoupon Code:\nAdd Coupon\nGrand total:\n\u00a333.90";
+  const gbpRates = async () => ({ json: async () => ({ result: "success", rates: { USD: 1, EUR: 0.9, GBP: 0.8 } }) });
+
+  // the checkout example: a total in the source currency, plus that total converted
+  t = setup({ fetchImpl: gbpRates, str: { targetCurrency: "USD" } });
+  t.api.showTip(totals, rect, browser);
+  tip = t.api.getTip();
+  let cs = tip.chips();
+  ok("several amounts in another currency give two chips: the total and its conversion", cs.length === 2);
+  ok("the total shows at once and is copyable", label(cs[0]) === "\u03a3 \u00a367.80" && cs[0].getAttribute("hot-tip-copy") === "\u00a367.80");
+  ok("the conversion is a placeholder first", label(cs[1]) === "\u2248 \u2026");
+  await tick(); await tick();
+  ok("then the converted total (67.80 GBP at 0.8 per USD = $84.75)", label(cs[1]) === "\u2248 $84.75" && cs[1].getAttribute("hot-tip-copy") === "$84.75");
+  ok("one rates request for the whole thing", t.fetches() === 1);
+
+  // already in your currency: only the total, and no network
+  t = setup({ fetchImpl: gbpRates, str: { targetCurrency: "GBP" } });
+  t.api.showTip(totals, rect, browser);
+  cs = t.api.getTip().chips();
+  ok("amounts already in your currency give only the total, with no rate lookup", cs.length === 1 && label(cs[0]) === "\u03a3 \u00a367.80" && t.fetches() === 0);
+
+  // mixed currencies: one chip, every amount converted and added
+  t = setup({ fetchImpl: gbpRates, str: { targetCurrency: "EUR" } });
+  t.api.showTip("$10 and \u20ac20 and \u00a35", rect, browser);
+  cs = t.api.getTip().chips();
+  ok("mixed currencies give one pending chip", cs.length === 1 && label(cs[0]) === "\u03a3 \u2248 \u2026");
+  await tick(); await tick();
+  ok("converted and added: 9 + 20 + 5.625 = 34.63", label(cs[0]) === "\u03a3 \u2248 \u20ac34.63");
+
+  // failure drops only the converted chip, keeping the total and its separator
+  t = setup({ fetchImpl: async () => { throw new Error("offline"); }, str: { targetCurrency: "USD" } });
+  t.api.showTip(totals, rect, browser);
+  tip = t.api.getTip();
+  const sepsWith = tip.seps().length;
+  await tick(); await tick();
+  cs = tip.chips();
+  ok("if the rate lookup fails the total stays and only the conversion goes", cs.length === 1 && label(cs[0]) === "\u03a3 \u00a367.80" && tip.seps().length === sepsWith - 1);
+
+  // plain numbers
+  t = setup({ fetchImpl: okRates });
+  t.api.showTip("12\n30\n8.5", rect, browser);
+  cs = t.api.getTip().chips();
+  ok("several plain numbers show their sum, with no network", cs.length === 1 && label(cs[0]) === "\u03a3 50.5" && cs[0].getAttribute("hot-tip-copy") === "50.5" && t.fetches() === 0);
+  t = setup({ prefs: { sumNumbers: false }, fetchImpl: okRates });
+  t.api.showTip("12\n30\n8.5", rect, browser);
+  ok("the number sum can be switched off", t.api.getTip().chips().length === 0);
+  t = setup({ fetchImpl: okRates });
+  t.api.showTip("just 7 apples", rect, browser);
+  ok("a single number gets no sum", t.api.getTip().chips().length === 0);
+  t = setup({ prefs: { convertMoney: false }, fetchImpl: okRates });
+  t.api.showTip(totals, rect, browser);
+  cs = t.api.getTip().chips();
+  ok("with money switched off the amounts are plain numbers, so the plain sum still applies (no currency, no lookup)", cs.length === 1 && label(cs[0]) === "\u03a3 67.8" && t.fetches() === 0);
+
   process.exit(failed ? 1 : 0);
+
 })();

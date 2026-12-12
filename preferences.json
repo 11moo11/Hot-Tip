@@ -184,7 +184,7 @@
   {
     "type": "checkbox",
     "property": "zen.hottip.convertMoney",
-    "label": "Convert money (e.g. $25 \u2192 your currency)",
+    "label": "Convert money, and add up several amounts (e.g. \u00a319.90 + \u00a314.00 \u2192 total, converted)",
     "defaultValue": true
   },
   {
@@ -198,6 +198,12 @@
     "type": "checkbox",
     "property": "zen.hottip.convertUnits",
     "label": "Convert measurements (e.g. 5 km \u2192 miles)",
+    "defaultValue": true
+  },
+  {
+    "type": "checkbox",
+    "property": "zen.hottip.sumNumbers",
+    "label": "Add up several numbers (select a column of numbers to see their total)",
     "defaultValue": true
   },
   {
