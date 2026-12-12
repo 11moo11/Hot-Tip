@@ -1,10 +1,10 @@
 {
   "id": "hot-tip",
   "name": "Hot Tip",
-  "description": "Select text and a small tooltip pops up with Search (your default engine, in Glance) and Copy, plus any right-click action you pin.",
+  "description": "Select text and a small tooltip pops up with Search (default engine, in Glance), Copy, any right-click action you pin, and automatic money and unit conversion.",
   "homepage": "https://github.com/11moo11/Hot-Tip",
   "author": "11moo11",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "createdAt": "2026-12-10",
   "readme": "https://raw.githubusercontent.com/11moo11/Hot-Tip/main/README.md",
   "tags": [

@@ -35,6 +35,25 @@ How it works: the tooltip makes the page fire a real context-menu event on your 
 Firefox sets the menu up, and cancels the menu so nothing flashes on screen. An item that isn't available for the
 current selection shows "Unavailable" on its button.
 
+## Money and measurement converters
+
+When the selection contains an amount of money or a measurement, a small chip appears next to your Hot Tips with the
+converted value (for example `≈ €22.50` or `≈ 3.11 mi`). Click it to copy the result. If the selection has neither, the
+chip doesn't appear at all.
+
+- **Money** is recognised from a symbol or code: `$25`, `€30,50`, `£1,200.50`, `25 EUR`, `100 euros`, `$5m`, `$2.5k`,
+  `C$40`, `A$40`. It converts into the currency set in **Convert money into** (default **Auto**: the currency of your
+  system's region). A bare `$` means US dollars. Nothing shows if the amount is already in your currency.
+- **Measurements** cover length, weight, volume, speed and temperature (`5 km`, `6'2"`, `12 lbs`, `250 mL`, `60 mph`,
+  `72°F`). They convert into **Convert measurements into**: Auto (imperial for the US, Liberia and Myanmar, metric
+  elsewhere), Metric or Imperial. Nothing shows if the value is already in that system.
+- Each has its own on/off checkbox in the **Converters** section. If you turn both off, nothing is looked up.
+- **Privacy:** measurements are converted on your machine. For money, the mod downloads a table of exchange rates from
+  [open.er-api.com](https://open.er-api.com/) the first time you select an amount and then reuses it for 6 hours. The
+  request contains nothing about your selection (not the text, not even the currency): it is the same download for
+  everyone.
+- Only the first amount or measurement in a selection is converted.
+
 ## Summon key and re-summon key
 
 By default the tooltip appears whenever you select text. Two settings in the Tooltip section change that:
@@ -58,6 +77,9 @@ Open the mod's settings on the Sine mods page. Changes apply instantly. Every se
 
 | Setting | Pref | Default |
 | --- | --- | --- |
+| Convert money / measurements | `convertMoney`, `convertUnits` | on |
+| Convert money into | `zen.hottip-text.targetCurrency` (its own namespace) | Auto |
+| Convert measurements into | `unitSystem` | Auto (0 = Auto, 1 = Metric, 2 = Imperial) |
 | Summon key | `zen.hottip-text.holdKey` (its own namespace) | empty = always show |
 | Re-summon key | `zen.hottip-text.recallKey` (its own namespace) | Same as summon |
 | Minimum selection length (characters) | `minLength` | 2 |
@@ -73,6 +95,7 @@ The look is in `hot-tip.css` (`#hot-tip-tooltip`), if you want to restyle it.
 
 ## Known limits
 
+- Currency conversion needs an internet connection; if the rate lookup fails, the chip is simply left out.
 - Selections inside cross-origin iframes are not detected (the page's frame runs in another process).
 - Search needs Zen's Glance-for-search behaviour (Zen setting for right-click search in Glance). If running the menu item
   fails, the mod falls back to building the search URL itself and calling Glance, then to a normal tab (unless you turn that off).

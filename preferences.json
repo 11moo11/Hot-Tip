@@ -173,6 +173,57 @@
   },
   {
     "type": "separator",
+    "label": "Converters",
+    "margin": "16px 0 8px 0"
+  },
+  {
+    "type": "text",
+    "label": "A small chip next to the Hot Tips that only appears when the selection contains money or a measurement. Click it to copy the result.",
+    "margin": "0 0 4px 0"
+  },
+  {
+    "type": "checkbox",
+    "property": "zen.hottip.convertMoney",
+    "label": "Convert money (e.g. $25 \u2192 your currency)",
+    "defaultValue": true
+  },
+  {
+    "type": "string",
+    "property": "zen.hottip-text.targetCurrency",
+    "label": "Convert money into (a 3-letter code such as EUR, or Auto to use your system's region)",
+    "defaultValue": "Auto",
+    "placeholder": "Auto"
+  },
+  {
+    "type": "checkbox",
+    "property": "zen.hottip.convertUnits",
+    "label": "Convert measurements (e.g. 5 km \u2192 miles)",
+    "defaultValue": true
+  },
+  {
+    "type": "dropdown",
+    "property": "zen.hottip.unitSystem",
+    "label": "Convert measurements into",
+    "value": "number",
+    "defaultValue": 0,
+    "placeholder": false,
+    "options": [
+      {
+        "label": "Auto (from your system's region)",
+        "value": 0
+      },
+      {
+        "label": "Metric",
+        "value": 1
+      },
+      {
+        "label": "Imperial",
+        "value": 2
+      }
+    ]
+  },
+  {
+    "type": "separator",
     "label": "Troubleshooting",
     "margin": "16px 0 8px 0"
   },

@@ -79,3 +79,9 @@
   top: -6px;
   transform: rotate(225deg);
 }
+
+/* Converter chip (money / measurement): a result you can click to copy. */
+#hot-tip-tooltip .hot-tip-conv {
+  font-variant-numeric: tabular-nums;
+  color: #cfe6ff;
+}

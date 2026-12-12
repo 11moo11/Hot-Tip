@@ -29,6 +29,10 @@
     pinPaste: false,
     pinViewSource: false,
     pinScreenshot: false,
+    // Converters: a chip next to the Hot Tips, only when the selection contains money or a measurement.
+    convertMoney: true,
+    convertUnits: true,
+    unitSystem: 0,      // 0 = Auto (from the system region), 1 = Metric, 2 = Imperial
   };
   const FLAG_ITEMS = {
     pinSearch: "context-searchselect",
@@ -47,6 +51,7 @@
   // Text settings live in their own namespaces (the settings validator only knows booleans and integers under
   // PREF_ROOT). zen.hottip-pins.ids: comma-separated right-click menu item ids typed on the settings page.
   // zen.hottip-text.holdKey ("Summon key"): the key(s) to hold while selecting, empty = always show.
+  // zen.hottip-text.targetCurrency: currency to convert money into; "Auto" = the system region's currency.
   // zen.hottip-text.recallKey ("Re-summon key"): key(s) that bring the tooltip back for a selection that is still
   // there (e.g. after closing Glance); "Same as summon" (the default) means use the summon key.
   const PINS_ROOT = "zen.hottip-pins.";
@@ -70,6 +75,7 @@
     try { branch.setStringPref(PINS_ROOT + "ids", ""); } catch (e) {}
     try { branch.setStringPref(TEXT_ROOT + "holdKey", ""); } catch (e) {}
     try { branch.setStringPref(TEXT_ROOT + "recallKey", "Same as summon"); } catch (e) {}
+    try { branch.setStringPref(TEXT_ROOT + "targetCurrency", "Auto"); } catch (e) {}
   })();
   function strPref(name, def, root) {
     try {
@@ -249,6 +255,229 @@
       l = l.charAt(0).toUpperCase() + l.slice(1);
     }
     return l.length > 24 ? l.slice(0, 23) + "\u2026" : l;
+  }
+
+  // ---- Converters: money and measurements ----
+  const CURRENCY_SYMBOLS = {
+    "US$": "USD", "CA$": "CAD", "C$": "CAD", "AU$": "AUD", "A$": "AUD", "NZ$": "NZD", "HK$": "HKD", "S$": "SGD",
+    "MX$": "MXN", "R$": "BRL", "$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY", "￥": "JPY",
+    "₹": "INR", "₩": "KRW", "₽": "RUB", "₺": "TRY", "₪": "ILS", "฿": "THB",
+    "₫": "VND", "₴": "UAH", "₱": "PHP", "zł": "PLN", "Kč": "CZK"
+  };
+  const CURRENCY_WORDS = { euro: "EUR", euros: "EUR", dollar: "USD", dollars: "USD", yen: "JPY" };
+  const CURRENCY_CODES = ("USD EUR GBP JPY CNY CAD AUD NZD CHF SEK NOK DKK PLN CZK HUF TRY RUB INR KRW BRL MXN ZAR " +
+    "SGD HKD THB IDR MYR PHP ILS AED SAR VND UAH TWD ARS CLP COP EGP NGN PKR BDT RON BGN ISK KES MAD QAR KWD").split(" ");
+  const REGION_CURRENCY = {
+    US: "USD", GB: "GBP", CA: "CAD", AU: "AUD", NZ: "NZD", JP: "JPY", CN: "CNY", IN: "INR", KR: "KRW", BR: "BRL",
+    MX: "MXN", CH: "CHF", SE: "SEK", NO: "NOK", DK: "DKK", PL: "PLN", CZ: "CZK", HU: "HUF", TR: "TRY", RU: "RUB",
+    ZA: "ZAR", SG: "SGD", HK: "HKD", TH: "THB", ID: "IDR", MY: "MYR", PH: "PHP", IL: "ILS", AE: "AED", SA: "SAR",
+    VN: "VND", UA: "UAH", TW: "TWD", AR: "ARS", CL: "CLP", CO: "COP", EG: "EGP", NG: "NGN", PK: "PKR", BD: "BDT",
+    RO: "RON", BG: "BGN", IS: "ISK", KE: "KES", MA: "MAD", QA: "QAR", KW: "KWD",
+    DE: "EUR", FR: "EUR", ES: "EUR", IT: "EUR", NL: "EUR", BE: "EUR", AT: "EUR", PT: "EUR", IE: "EUR", FI: "EUR",
+    GR: "EUR", SK: "EUR", SI: "EUR", LT: "EUR", LV: "EUR", EE: "EUR", LU: "EUR", MT: "EUR", CY: "EUR", HR: "EUR"
+  };
+  const IMPERIAL_REGIONS = ["US", "LR", "MM"];
+
+  function regionOf(tag) {
+    try {
+      return new Intl.Locale(tag).maximize().region || "US";
+    } catch (e) {
+      return "US";
+    }
+  }
+  // "Auto" (or empty or junk) -> the currency of the user's region; otherwise a 3-letter code.
+  function resolveTargetCurrency(setting, region) {
+    const t = String(setting == null ? "" : setting).trim();
+    if (/^[A-Za-z]{3}$/.test(t) && !/^auto$/i.test(t)) return t.toUpperCase();
+    return REGION_CURRENCY[region] || "USD";
+  }
+  // 0 = Auto (from the region), 1 = Metric, 2 = Imperial.
+  function resolveSystem(setting, region) {
+    if (setting === 1) return "metric";
+    if (setting === 2) return "imperial";
+    return IMPERIAL_REGIONS.includes(region) ? "imperial" : "metric";
+  }
+
+  // "1,234.56", "1.234,56", "1 234,56" (nbsp), "1,5", "25" -> a number (NaN if it isn't one).
+  function parseNumber(raw) {
+    let s = String(raw).replace(/[  \s]/g, "");
+    const hasC = s.includes(",");
+    const hasD = s.includes(".");
+    if (hasC && hasD) {
+      const dec = s.lastIndexOf(",") > s.lastIndexOf(".") ? "," : ".";
+      const grp = dec === "," ? "." : ",";
+      s = s.split(grp).join("").replace(dec, ".");
+    } else if (hasC) {
+      s = /^-?\d{1,3}(,\d{3})+$/.test(s) ? s.replace(/,/g, "") : s.replace(",", ".");
+    } else if (hasD && /^-?\d{1,3}(\.\d{3}){2,}$/.test(s)) {
+      s = s.replace(/\./g, "");
+    }
+    return /^-?\d+(\.\d+)?$/.test(s) ? Number(s) : NaN;
+  }
+
+  const MONEY_NUM = "(?:\\d{1,3}(?:[,\\u00a0\\u202f]\\d{3})+(?:\\.\\d+)?|\\d{1,3}(?:\\.\\d{3})+(?:,\\d+)?|\\d+(?:[.,]\\d+)?)";
+  const MONEY_MULT = "(?:\\s?(thousand|million|billion|bn|[kKmMB])(?![A-Za-z]))?";
+  const esc = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const SYM_RE = Object.keys(CURRENCY_SYMBOLS).sort((a, b) => b.length - a.length).map(esc).join("|");
+  const CODE_RE = CURRENCY_CODES.join("|");
+  const MONEY_PREFIX = new RegExp("(" + SYM_RE + "|\\b(?:" + CODE_RE + "))\\s?(" + MONEY_NUM + ")" + MONEY_MULT, "g");
+  const MONEY_SUFFIX = new RegExp(
+    "(?<![\\w.,])(" + MONEY_NUM + ")" + MONEY_MULT + "\\s?(" + SYM_RE + "|(?:" + CODE_RE + ")\\b|[Ee]uros?\\b|[Dd]ollars?\\b|[Yy]en\\b)", "g");
+  const MULT = { k: 1e3, K: 1e3, thousand: 1e3, m: 1e6, M: 1e6, million: 1e6, bn: 1e9, B: 1e9, billion: 1e9 };
+
+  function codeFor(token) {
+    return CURRENCY_SYMBOLS[token] || (CURRENCY_CODES.includes(token) ? token : CURRENCY_WORDS[token.toLowerCase()]);
+  }
+
+  // First money amount in the text: { index, amount, code } or null. "$" means US dollars.
+  function findMoney(text) {
+    const s = String(text == null ? "" : text);
+    let best = null;
+    for (const [re, sym, num, mult] of [[MONEY_PREFIX, 1, 2, 3], [MONEY_SUFFIX, 3, 1, 2]]) {
+      re.lastIndex = 0;
+      for (const m of s.matchAll(re)) {
+        const code = codeFor(m[sym]);
+        let amount = parseNumber(m[num]);
+        if (!code || !Number.isFinite(amount)) continue;
+        if (m[mult]) amount *= MULT[m[mult]];
+        if (!best || m.index < best.index) best = { index: m.index, amount, code };
+        break;
+      }
+    }
+    return best;
+  }
+
+  // rates: units of each currency per 1 USD (the shape the rate service returns).
+  function convertMoney(amount, from, to, rates) {
+    if (!rates || !rates[from] || !rates[to]) return null;
+    return (amount / rates[from]) * rates[to];
+  }
+
+  function formatMoney(amount, code, locale) {
+    try {
+      const digits = ["JPY", "KRW", "VND", "CLP", "ISK"].includes(code) ? 0 : 2;
+      return new Intl.NumberFormat(locale || "en-US", {
+        style: "currency", currency: code, minimumFractionDigits: digits, maximumFractionDigits: digits
+      }).format(amount);
+    } catch (e) {
+      return amount.toFixed(2) + " " + code;
+    }
+  }
+
+  // Units: kind, system, and the size of one unit in the kind's base (m, kg, L, m/s).
+  const UNITS = {
+    mm: ["length", "metric", 0.001], cm: ["length", "metric", 0.01], m: ["length", "metric", 1], km: ["length", "metric", 1000],
+    in: ["length", "imperial", 0.0254], ft: ["length", "imperial", 0.3048], yd: ["length", "imperial", 0.9144],
+    mi: ["length", "imperial", 1609.344],
+    mg: ["mass", "metric", 1e-6], g: ["mass", "metric", 0.001], kg: ["mass", "metric", 1],
+    oz: ["mass", "imperial", 0.028349523125], lb: ["mass", "imperial", 0.45359237],
+    ml: ["volume", "metric", 0.001], l: ["volume", "metric", 1],
+    floz: ["volume", "imperial", 0.0295735295625], qt: ["volume", "imperial", 0.946352946], gal: ["volume", "imperial", 3.785411784],
+    kmh: ["speed", "metric", 1 / 3.6], ms: ["speed", "metric", 1], mph: ["speed", "imperial", 0.44704],
+    c: ["temp", "metric"], f: ["temp", "imperial"]
+  };
+  // Spelled-out and symbol forms -> unit key. Symbols are case-sensitive ("5G" must not be grams).
+  const UNIT_TOKENS = {
+    mm: "mm", millimeter: "mm", millimeters: "mm", millimetre: "mm", millimetres: "mm",
+    cm: "cm", centimeter: "cm", centimeters: "cm", centimetre: "cm", centimetres: "cm",
+    m: "m", meter: "m", meters: "m", metre: "m", metres: "m", km: "km", kilometer: "km", kilometers: "km", kilometre: "km", kilometres: "km",
+    inch: "in", inches: "in", ft: "ft", foot: "ft", feet: "ft", yd: "yd", yard: "yd", yards: "yd", mi: "mi", mile: "mi", miles: "mi",
+    mg: "mg", g: "g", gram: "g", grams: "g", kg: "kg", kilogram: "kg", kilograms: "kg", kilo: "kg", kilos: "kg",
+    oz: "oz", ounce: "oz", ounces: "oz", lb: "lb", lbs: "lb", pound: "lb", pounds: "lb",
+    ml: "ml", mL: "ml", milliliter: "ml", milliliters: "ml", millilitre: "ml", millilitres: "ml",
+    L: "l", liter: "l", liters: "l", litre: "l", litres: "l",
+    "fl oz": "floz", "fl. oz": "floz", "fl.oz": "floz", gal: "gal", gallon: "gal", gallons: "gal", qt: "qt", quart: "qt", quarts: "qt",
+    "km/h": "kmh", kph: "kmh", kmh: "kmh", mph: "mph", "m/s": "ms"
+  };
+  const MEAS_NUM = "-?(?:\\d{1,3}(?:,\\d{3})+(?:\\.\\d+)?|\\d+(?:[.,]\\d+)?)";
+  const UNIT_RE = Object.keys(UNIT_TOKENS).sort((a, b) => b.length - a.length).map((t) => {
+    const e = esc(t);
+    // spelled-out words may start with a capital letter
+    return /^[a-z]{4,}$/.test(t) ? "[" + t[0].toUpperCase() + t[0] + "]" + e.slice(1) : e.replace(/ /g, "\\s?");
+  }).join("|");
+  const MEAS_GENERIC = new RegExp("(?<![\\w.])(" + MEAS_NUM + ")\\s?(" + UNIT_RE + ")(?![A-Za-z0-9/\\u00b0])", "g");
+  const MEAS_TEMP = new RegExp("(?<![\\w.])(" + MEAS_NUM + ")\\s?(?:[\\u00b0\\u00ba\\u02da]\\s?([CF])(?![A-Za-z])|(?:degrees?|deg\\.?)\\s?(Celsius|Fahrenheit|C|F)(?![A-Za-z]))", "gi");
+  const MEAS_FTIN = /(?<![\w.])(\d{1,2})\s?(?:'|′|ft\.?|feet|foot)\s?(\d{1,2}(?:\.\d+)?)\s?(?:"|″|”|in\b|inch(?:es)?\b)?/g;
+
+  // First measurement in the text: { index, value, unit } (value in that unit) or null.
+  function findMeasurement(text) {
+    const s = String(text == null ? "" : text);
+    const found = [];
+    MEAS_FTIN.lastIndex = 0;
+    let m = MEAS_FTIN.exec(s);
+    if (m) found.push({ index: m.index, value: Number(m[1]) * 12 + Number(m[2]), unit: "in" });
+    for (const t of s.matchAll(MEAS_TEMP)) {
+      const v = parseNumber(t[1]);
+      const u = (t[2] || t[3] || "").toLowerCase()[0];
+      if (Number.isFinite(v) && (u === "c" || u === "f")) { found.push({ index: t.index, value: v, unit: u }); break; }
+    }
+    for (const g of s.matchAll(MEAS_GENERIC)) {
+      const v = parseNumber(g[1]);
+      const tok = g[2].replace(/\s+/g, " ");
+      const unit = UNIT_TOKENS[tok] || UNIT_TOKENS[tok.toLowerCase()] || UNIT_TOKENS[tok.replace(/ /g, "")];
+      if (Number.isFinite(v) && unit) { found.push({ index: g.index, value: v, unit }); break; }
+    }
+    if (!found.length) return null;
+    found.sort((a, b) => a.index - b.index);
+    return found[0];
+  }
+
+  function formatNumber(n, locale) {
+    const a = Math.abs(n);
+    const digits = a >= 100 ? 0 : a >= 10 ? 1 : a >= 1 ? 2 : 3;
+    return Number(n.toFixed(digits)).toLocaleString(locale || "en-US", { maximumFractionDigits: digits });
+  }
+
+  // Convert into the target system when the value is in the other one; null if it already is in the target system.
+  // Returns { text } such as "3.1 mi" or "22.2°C".
+  function convertMeasurement(meas, system, locale) {
+    const u = UNITS[meas.unit];
+    if (!u || u[1] === system) return null;
+    if (u[0] === "temp") {
+      const out = meas.unit === "c" ? meas.value * 9 / 5 + 32 : (meas.value - 32) * 5 / 9;
+      return { text: Number(out.toFixed(1)).toLocaleString(locale || "en-US", { maximumFractionDigits: 1 }) + (meas.unit === "c" ? "°F" : "°C") };
+    }
+    const base = meas.value * u[2];
+    let value, label;
+    const kind = u[0];
+    if (system === "imperial") {
+      if (kind === "length") [value, label] = base >= 1000 ? [base / 1609.344, "mi"] : base >= 0.6 ? [base / 0.3048, "ft"] : [base / 0.0254, "in"];
+      else if (kind === "mass") [value, label] = base >= 0.45 ? [base / 0.45359237, "lb"] : [base / 0.028349523125, "oz"];
+      else if (kind === "volume") [value, label] = base >= 3.785 ? [base / 3.785411784, "gal"] : [base / 0.0295735295625, "fl oz"];
+      else [value, label] = [base / 0.44704, "mph"];
+    } else {
+      if (kind === "length") [value, label] = base >= 1000 ? [base / 1000, "km"] : base >= 1 ? [base, "m"] : base >= 0.01 ? [base * 100, "cm"] : [base * 1000, "mm"];
+      else if (kind === "mass") [value, label] = base >= 1 ? [base, "kg"] : [base * 1000, "g"];
+      else if (kind === "volume") [value, label] = base >= 1 ? [base, "L"] : [base * 1000, "mL"];
+      else [value, label] = [base * 3.6, "km/h"];
+    }
+    return { text: formatNumber(value, locale) + " " + label };
+  }
+
+  // What to show for a selection, if anything: the earliest money amount or measurement.
+  //   { type: "unit", text, copy }                      -> ready now
+  //   { type: "money", amount, from, to }               -> needs exchange rates (see moneyResult)
+  // opts: { money, units, currency (target code), system ("metric"|"imperial"), locale }
+  function pickConversion(text, opts) {
+    const money = opts.money ? findMoney(text) : null;
+    const meas = opts.units ? findMeasurement(text) : null;
+    if (money && (!meas || money.index <= meas.index)) {
+      if (money.code === opts.currency) return null;
+      return { type: "money", amount: money.amount, from: money.code, to: opts.currency };
+    }
+    if (meas) {
+      const r = convertMeasurement(meas, opts.system, opts.locale);
+      return r ? { type: "unit", text: "≈ " + r.text, copy: r.text } : null;
+    }
+    return null;
+  }
+
+  // Finish a money conversion once rates are known: { text, copy } or null.
+  function moneyResult(det, rates, locale) {
+    const v = convertMoney(det.amount, det.from, det.to, rates);
+    if (v == null || !Number.isFinite(v)) return null;
+    const out = formatMoney(v, det.to, locale);
+    return { text: "≈ " + out, copy: out };
   }
   // </logic>
 
@@ -435,10 +664,63 @@
     return pinnedList(flagIds, strPref("ids")).map((id) => ({ id, label: labelFor(id, null) }));
   }
 
+  // ---- Converters (money and measurements) ----------------------------------------------------------
+  // The region comes from the operating system's regional settings (falling back to the browser language).
+  function userRegion() {
+    try {
+      const regional = Services.locale.regionalPrefsLocales;
+      if (regional && regional.length) return regionOf(regional[0]);
+    } catch (e) {}
+    try { return regionOf(Services.locale.appLocaleAsBCP47 || navigator.language || "en-US"); } catch (e) {}
+    return "US";
+  }
+  function userLocale() {
+    try { return Services.locale.regionalPrefsLocales[0] || navigator.language || "en-US"; } catch (e) { return "en-US"; }
+  }
+
+  // Exchange rates (units per 1 USD). Fetched only when a selection contains money, cached for 6 hours. The only
+  // thing sent is the request itself: no selected text, no currency code, nothing about you.
+  const RATES_URL = "https://open.er-api.com/v6/latest/USD";
+  let ratesCache = null; // { at, rates }
+  let ratesInFlight = null;
+  function getRates() {
+    if (ratesCache && Date.now() - ratesCache.at < 6 * 3600 * 1000) return Promise.resolve(ratesCache.rates);
+    if (ratesInFlight) return ratesInFlight;
+    ratesInFlight = (async () => {
+      const ctl = new AbortController();
+      const timer = setTimeout(() => ctl.abort(), 6000);
+      try {
+        const res = await fetch(RATES_URL, { signal: ctl.signal, credentials: "omit", cache: "no-store" });
+        const json = await res.json();
+        if (json.result !== "success" || !json.rates) throw new Error("unexpected response");
+        ratesCache = { at: Date.now(), rates: json.rates };
+        log("exchange rates loaded (" + Object.keys(json.rates).length + " currencies)");
+        return json.rates;
+      } finally {
+        clearTimeout(timer);
+        ratesInFlight = null;
+      }
+    })();
+    return ratesInFlight;
+  }
+
+  function conversionFor(text) {
+    const region = userRegion();
+    return pickConversion(text, {
+      money: pref("convertMoney"),
+      units: pref("convertUnits"),
+      currency: resolveTargetCurrency(strPref("targetCurrency", "Auto", TEXT_ROOT), region),
+      system: resolveSystem(pref("unitSystem"), region),
+      locale: userLocale()
+    });
+  }
+
   // Rebuilt on every show, so settings changes apply immediately. Null when there is nothing to show.
-  function ensureTip() {
+  let showSeq = 0; // bumps on every show; late exchange rates for an older selection are ignored
+  function ensureTip(text) {
     const items = pinnedItems();
-    if (!items.length) return null;
+    const conv = text ? conversionFor(text) : null;
+    if (!items.length && !conv) return null;
     if (!tip || !tip.isConnected) {
       tip = h("div", null, { id: TIP_ID, role: "toolbar" });
       // Keep the page's selection and focus: don't let a press on the tooltip take them.
@@ -451,6 +733,41 @@
       if (i) tip.appendChild(h("div", "hot-tip-sep"));
       tip.appendChild(button(it.id, it.label));
     });
+    if (conv) {
+      const sep = items.length ? h("div", "hot-tip-sep") : null;
+      const chip = h("div", "hot-tip-btn hot-tip-conv", { "hot-tip-action": "conv", role: "button" });
+      const label = h("span", "hot-tip-label");
+      chip.appendChild(label);
+      if (sep) tip.appendChild(sep);
+      tip.appendChild(chip);
+      if (conv.type === "unit") {
+        label.textContent = conv.text;
+        chip.setAttribute("hot-tip-copy", conv.copy);
+      } else {
+        // Money: show a placeholder, then fill it in (or remove it) once the rates arrive.
+        label.textContent = "\u2248 \u2026";
+        const seq = showSeq + 1; // showTip bumps showSeq right after this returns
+        getRates().then((rates) => {
+          if (seq !== showSeq || !chip.isConnected) return;
+          const r = moneyResult(conv, rates, userLocale());
+          if (r) {
+            label.textContent = r.text;
+            chip.setAttribute("hot-tip-copy", r.copy);
+          } else {
+            log("no rate for " + conv.from + " or " + conv.to + "; removing the converter chip");
+            chip.remove();
+            if (sep) sep.remove();
+          }
+          replaceTip();
+        }).catch((err) => {
+          if (seq !== showSeq || !chip.isConnected) return;
+          log("exchange rates unavailable: " + err, true);
+          chip.remove();
+          if (sep) sep.remove();
+          replaceTip();
+        });
+      }
+    }
     tip.appendChild(h("div", "hot-tip-arrow"));
     return tip;
   }
@@ -465,13 +782,29 @@
     current = null;
   }
 
+  let lastPlace = null; // { anchor, view } of the tooltip on screen, so it can be re-placed when its size changes
+  function placeTip(t, anchor, view) {
+    const size = { w: t.offsetWidth || 160, h: t.offsetHeight || 36 };
+    const p = computePlacement(anchor, size, view, 10, 6);
+    t.style.left = p.left + "px";
+    t.style.top = p.top + "px";
+    t.style.setProperty("--hot-tip-arrow-x", p.arrowX + "px");
+    if (p.below) t.setAttribute("hot-tip-below", "");
+    else t.removeAttribute("hot-tip-below");
+    return p;
+  }
+  function replaceTip() {
+    if (tip && lastPlace && tip.hasAttribute("hot-tip-visible")) placeTip(tip, lastPlace.anchor, lastPlace.view);
+  }
+
   function showTip(text, rect, browser) {
     const zoom = browser.fullZoom || 1;
     const br = browser.getBoundingClientRect();
     // Selection rect (page CSS px) -> chrome px.
     const anchor = { x: br.left + rect.x * zoom, y: br.top + rect.y * zoom, w: rect.w * zoom, h: rect.h * zoom };
 
-    const t = ensureTip();
+    const t = ensureTip(text);
+    showSeq++;
     if (!t) {
       log("no Hot Tips are enabled, nothing to show");
       return;
@@ -479,14 +812,9 @@
 
     // Measure while invisible, then place.
     t.removeAttribute("hot-tip-visible");
-    const size = { w: t.offsetWidth || 160, h: t.offsetHeight || 36 };
     const view = { left: br.left, top: br.top, right: br.right, bottom: br.bottom };
-    const p = computePlacement(anchor, size, view, 10, 6);
-    t.style.left = p.left + "px";
-    t.style.top = p.top + "px";
-    t.style.setProperty("--hot-tip-arrow-x", p.arrowX + "px");
-    if (p.below) t.setAttribute("hot-tip-below", "");
-    else t.removeAttribute("hot-tip-below");
+    lastPlace = { anchor, view };
+    const p = placeTip(t, anchor, view);
     t.setAttribute("hot-tip-visible", "");
     current = { text, anchor };
     log("show: " + text.length + " chars at " + Math.round(p.left) + "," + Math.round(p.top) + (p.below ? " (below)" : ""));
@@ -550,6 +878,20 @@
       return;
     }
     const action = btn.getAttribute("hot-tip-action");
+    if (action === "conv") {
+      const value = btn.getAttribute("hot-tip-copy");
+      if (!value) return; // still loading
+      try {
+        Cc["@mozilla.org/widget/clipboardhelper;1"].getService(Ci.nsIClipboardHelper).copyString(value);
+        log("copied conversion " + value);
+      } catch (err) {
+        log("copy failed: " + err, true);
+      }
+      btn.querySelector(".hot-tip-label").textContent = "Copied";
+      current = null;
+      hideTimer = setTimeout(() => hideTip("after copying a conversion"), 700);
+      return;
+    }
     if (!action.startsWith("item:")) return;
     const id = action.slice(5);
     const { text, anchor } = current;
