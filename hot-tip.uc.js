@@ -615,7 +615,7 @@
             if (n === range.startContainer) r.setStart(n, range.startOffset);
             if (n === range.endContainer) r.setEnd(n, range.endOffset);
             for (const cr of r.getClientRects()) {
-              if (cr.width > 0 && cr.height > 0) rects.push(cr);
+              if (cr.width > 0 && cr.height > 0) rects.push({ r: cr, el: n.parentElement });
             }
           }
         }
@@ -626,11 +626,37 @@
         const r = sel.getRangeAt(0).getBoundingClientRect();
         return { x: r.left, y: r.top, w: r.width, h: r.height };
       }
+      // A range can run on through text that is not on screen (clipped, collapsed, off to the side), and that text
+      // still has boxes. Prefer boxes that really are visible: their centre lies in the viewport and hits their own
+      // element. If none qualify, fall back to the in-viewport ones, then to everything.
+      const vw = win.innerWidth || Infinity;
+      const vh = win.innerHeight || Infinity;
+      const inView = (x) => {
+        const cx = x.r.left + x.r.width / 2;
+        const cy = x.r.top + x.r.height / 2;
+        return cx >= 0 && cy >= 0 && cx <= vw && cy <= vh;
+      };
+      const painted = (x) => {
+        try {
+          const cx = x.r.left + x.r.width / 2;
+          const cy = x.r.top + x.r.height / 2;
+          const hit = doc.elementFromPoint(cx, cy);
+          return !!(hit && x.el && (hit === x.el || x.el.contains(hit)));
+        } catch (err) {
+          return false;
+        }
+      };
+      let use = rects.filter(inView);
+      if (!use.length) use = rects;
+      if (typeof doc.elementFromPoint === "function") {
+        const seen = use.filter(painted);
+        if (seen.length) use = seen;
+      }
       let area = 0;
       let sx = 0;
       let top = Infinity;
       let bottom = -Infinity;
-      for (const r of rects) {
+      for (const { r } of use) {
         const a = r.width * r.height;
         area += a;
         sx += a * (r.left + r.width / 2);

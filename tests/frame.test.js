@@ -182,6 +182,26 @@ ok("mousedown cancels a pending report", t.sent.length === 2);
   rr = t.sent.find((x) => x[0] === "hottip:selection")[1].rect;
   ok("multi-line mean is area weighted (250*6000+150*2000)/8000 = 225", rr.x === 225 && rr.y === 100 && rr.h === 40);
 
+  // Text the range runs through that is not on screen must not pull the tooltip away from what is highlighted.
+  m = mk([
+    Object.assign(textNode("title", [{ left: 60, top: 40, width: 600, height: 40 }]), { parentElement: { id: "title", contains: (h) => h === "hitTitle" } }),
+    Object.assign(textNode("clipped", [{ left: 60, top: 780, width: 500, height: 20 }]), { parentElement: { id: "clip", contains: () => false } })
+  ], { left: 60, top: 40, width: 600, height: 760 });
+  m.doc.elementFromPoint = (x, y) => (y < 100 ? "hitTitle" : "somethingElse");
+  m.win.innerWidth = 800; m.win.innerHeight = 900;
+  t = run({ win: m.win, doc: m.doc });
+  t.fire("mouseup", { button: 0 }); t.flush();
+  rr = t.sent.find((x) => x[0] === "hottip:selection")[1].rect;
+  ok("hidden text in the range is ignored", rr.x === 360 && rr.y === 40 && rr.h === 40);
+
+  // Off-screen text is ignored even without hit testing
+  m = mk([textNode("a", [{ left: 100, top: 100, width: 100, height: 20 }]), textNode("b", [{ left: 100, top: 5000, width: 100, height: 20 }])], { left: 100, top: 100, width: 100, height: 4920 });
+  m.win.innerWidth = 800; m.win.innerHeight = 900;
+  t = run({ win: m.win, doc: m.doc });
+  t.fire("mouseup", { button: 0 }); t.flush();
+  rr = t.sent.find((x) => x[0] === "hottip:selection")[1].rect;
+  ok("text below the viewport is ignored", rr.y === 100 && rr.h === 20);
+
   // Nothing measurable: fall back to the range's bounding box
   m = mk([textNode("hidden", [])], { left: 10, top: 20, width: 80, height: 16 });
   t = run({ win: m.win, doc: m.doc });
