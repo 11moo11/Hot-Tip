@@ -74,6 +74,8 @@ By default the tooltip appears whenever you select text. Two settings in the Too
   accidentally closed Glance. It defaults to **Same as summon**; type a different key (or combo) to use a separate one.
   If the summon key is empty and the re-summon key is left as "Same as summon", there is nothing to press, so nothing
   happens. Set a re-summon key explicitly if you want one while the tooltip always shows on selection.
+  The re-summon key also **overrides the length limits**: a selection that is too long (or too short) never shows the
+  tooltip by itself, but pressing the re-summon key brings it up anyway.
 
 ## Install
 

@@ -1006,7 +1006,8 @@
       hideTip("summon key not held");
       return;
     }
-    if (!isShowable(text, pref("minLength"), pref("maxLength"))) {
+    // The re-summon key is an override: it shows the tooltip whatever the length (any text at all).
+    if (!d.summon ? !isShowable(text, pref("minLength"), pref("maxLength")) : !cleanQuery(text)) {
       log("skip: selection of " + cleanQuery(text).length + " chars is outside " + pref("minLength") + ".." + pref("maxLength"));
       hideTip("not showable");
       return;

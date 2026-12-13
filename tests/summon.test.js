@@ -56,6 +56,18 @@ ok("key press equal to the summon key re-summons (default recall)", t.calls.show
 t.api.onSelection(sel(t.browser, { summon: true, mods: { shift: true } }));
 ok("some other key press does nothing and does not hide", t.calls.show.length === 1 && t.calls.hide.length === 0);
 
+// length limits: a normal selection obeys them, the re-summon key overrides them
+t = setup(P({ holdKey: "alt" }));
+const long = "x".repeat(600);
+t.api.onSelection(sel(t.browser, { text: long, mods: { alt: true } }));
+ok("a selection over the limit does not show", t.calls.show.length === 0);
+t.api.onSelection(sel(t.browser, { text: long, summon: true, mods: { alt: true } }));
+ok("the re-summon key overrides the maximum length", t.calls.show.length === 1);
+t.api.onSelection(sel(t.browser, { text: "a", summon: true, mods: { alt: true } }));
+ok("and the minimum length", t.calls.show.length === 2);
+t.api.onSelection(sel(t.browser, { text: "  ", summon: true, mods: { alt: true } }));
+ok("but blank text never shows", t.calls.show.length === 2);
+
 // summon-type message when recall is separate
 t = setup(P({ holdKey: "alt", recallKey: "cmd" }));
 t.api.onSelection(sel(t.browser, { summon: true, mods: { alt: true } }));
