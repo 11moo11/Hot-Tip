@@ -73,6 +73,7 @@
   border-right: 1px solid rgba(255, 255, 255, 0.12);
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   transform: rotate(45deg);
+  z-index: -1; /* tucked under the pill so a highlighted button covers it */
 }
 #hot-tip-tooltip[hot-tip-below] .hot-tip-arrow {
   bottom: auto;
