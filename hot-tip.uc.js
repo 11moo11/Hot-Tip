@@ -991,6 +991,12 @@
   function summonText() { return strPref("holdKey", "", TEXT_ROOT); }
   function recallText() { return resolveRecall(strPref("recallKey", "Same as summon", TEXT_ROOT), summonText()); }
 
+  const lastClear = { at: 0, wasVisible: false };
+  function markCleared() {
+    lastClear.at = Date.now();
+    lastClear.wasVisible = !!(tip && tip.hasAttribute("hot-tip-visible"));
+  }
+
   function onSelection(msg) {
     if (msg.target !== gBrowser.selectedBrowser) return; // background tab
     const d = msg.data || {};
@@ -999,7 +1005,14 @@
       // A key press with text already selected: only the re-summon key brings the tooltip back.
       const rb = parseBinding(recallText());
       if (isEmptyBinding(rb) || !bindingMatches(rb, d)) return;
-      if (tip && tip.hasAttribute("hot-tip-visible") && current && current.text === text) return; // already up
+      // Pressed while the tooltip is up: dismiss it. (A plain key also clears the page selection state first, which
+      // hides the tooltip a few ms before this arrives; markCleared remembers that it was up.)
+      if ((tip && tip.hasAttribute("hot-tip-visible")) || (lastClear.wasVisible && Date.now() - lastClear.at < 400)) {
+        lastClear.wasVisible = false;
+        log("dismissed by the re-summon key");
+        hideTip("re-summon key pressed while shown");
+        return;
+      }
       log("re-summoned by key (" + recallText() + ")");
     } else if (!bindingMatches(parseBinding(summonText()), d)) {
       log("skip: the summon key (" + summonText() + ") was not held");
@@ -1028,7 +1041,11 @@
       keys: Array.from(heldKeys)
     };
     if (!bindingMatches(b, state)) return;
-    if (tip && tip.hasAttribute("hot-tip-visible")) return;
+    if (tip && tip.hasAttribute("hot-tip-visible")) {
+      log("dismissed by the re-summon key (browser window)");
+      hideTip("re-summon key pressed while shown");
+      return;
+    }
     const mm = gBrowser.selectedBrowser && gBrowser.selectedBrowser.messageManager;
     if (!mm) return;
     log("re-summon key pressed in the browser window; asking the page for its selection");
@@ -1036,7 +1053,9 @@
   }
 
   function onClear(msg) {
-    if (msg.target === gBrowser.selectedBrowser) hideTip("selection cleared");
+    if (msg.target !== gBrowser.selectedBrowser) return;
+    markCleared();
+    hideTip("selection cleared");
   }
 
   function onTipClick(e) {

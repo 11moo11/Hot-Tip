@@ -29,7 +29,7 @@ function setup(prefs) {
     getCurrent: () => state.current,
   };
   const body = logic + "\nlet heldKeys0;\n" + region.replace(/\btip\b/g, "getTip()").replace(/\bcurrent\b/g, "getCurrent()") +
-    "\nreturn { onSelection, onChromeKeydown, heldKeys };";
+    "\nreturn { onSelection, onChromeKeydown, heldKeys, markCleared };";
   const api = new Function(...Object.keys(env), body)(...Object.values(env));
   return { api, calls, state, browser };
 }
@@ -63,10 +63,34 @@ t.api.onSelection(sel(t.browser, { text: long, mods: { alt: true } }));
 ok("a selection over the limit does not show", t.calls.show.length === 0);
 t.api.onSelection(sel(t.browser, { text: long, summon: true, mods: { alt: true } }));
 ok("the re-summon key overrides the maximum length", t.calls.show.length === 1);
+t.state.tipVisible = false;
 t.api.onSelection(sel(t.browser, { text: "a", summon: true, mods: { alt: true } }));
 ok("and the minimum length", t.calls.show.length === 2);
+t.state.tipVisible = false;
 t.api.onSelection(sel(t.browser, { text: "  ", summon: true, mods: { alt: true } }));
 ok("but blank text never shows", t.calls.show.length === 2);
+
+// pressing the re-summon key while the tooltip is up dismisses it
+t = setup(P({ holdKey: "alt" }));
+t.api.onSelection(sel(t.browser, { mods: { alt: true } }));
+ok("tooltip is up", t.state.tipVisible && t.calls.show.length === 1);
+t.api.onSelection(sel(t.browser, { summon: true, mods: { alt: true } }));
+ok("re-summon key while shown hides it", !t.state.tipVisible && t.calls.show.length === 1 && t.calls.hide.includes("re-summon key pressed while shown"));
+t.api.onSelection(sel(t.browser, { summon: true, mods: { alt: true } }));
+ok("pressing it again brings it back", t.state.tipVisible && t.calls.show.length === 2);
+// plain key: the page's keydown clear hides the tooltip just before the key report arrives
+t = setup(P({ holdKey: "z" }));
+t.api.onSelection(sel(t.browser, { keys: ["z"] }));
+t.api.markCleared(); t.state.tipVisible = false;
+t.api.onSelection(sel(t.browser, { summon: true, keys: ["z"] }));
+ok("a plain re-summon key still dismisses (clear arrived first)", t.calls.show.length === 1 && !t.state.tipVisible);
+t.api.onSelection(sel(t.browser, { summon: true, keys: ["z"] }));
+ok("and the next press shows it again", t.calls.show.length === 2);
+// in the browser window itself
+t = setup(P({ holdKey: "alt" }));
+t.api.onSelection(sel(t.browser, { mods: { alt: true } }));
+t.api.onChromeKeydown({ key: "Alt", altKey: true, repeat: false });
+ok("browser-window key press dismisses too", !t.state.tipVisible && t.calls.sent.length === 0);
 
 // summon-type message when recall is separate
 t = setup(P({ holdKey: "alt", recallKey: "cmd" }));
