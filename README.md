@@ -64,6 +64,12 @@ chip to copy its value. If the selection has none of these, no chip appears at a
   hours. The request contains nothing about your selection (not the text, not even the currency): it is the same download
   for everyone.
 
+## Keyboard selection
+
+Selecting or extending text with the keyboard (shift+arrows, ctrl+shift+arrows, shift+home/end...) keeps the tooltip
+hidden while you do it. It appears about a quarter of a second after you let go of the last modifier key, and goes
+away again as soon as you extend the selection further. Ctrl/Cmd+A shows it straight away.
+
 ## Summon key and re-summon key
 
 By default the tooltip appears whenever you select text. Two settings in the Tooltip section change that:

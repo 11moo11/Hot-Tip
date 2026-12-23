@@ -707,9 +707,10 @@
       return { text, rect };
     }
 
-    function report(e, summon) {
+    // extra: { mods, delay } for a gesture that ended later than this event (keyboard selection).
+    function report(e, summon, extra) {
       if (timer) content.clearTimeout(timer);
-      const mods = { alt: !!e.altKey, ctrl: !!e.ctrlKey, meta: !!e.metaKey, shift: !!e.shiftKey };
+      const mods = (extra && extra.mods) || { alt: !!e.altKey, ctrl: !!e.ctrlKey, meta: !!e.metaKey, shift: !!e.shiftKey };
       const keys = Array.from(held);
       // Let the browser finish updating the selection (double and triple clicks) before reading it.
       timer = content.setTimeout(() => {
@@ -728,10 +729,11 @@
           shown = false;
           sendAsyncMessage(MSG_CLEAR);
         }
-      }, 20);
+      }, (extra && extra.delay) || 20);
     }
 
     function clear() {
+      kbMods = null;
       if (timer) {
         content.clearTimeout(timer);
         timer = null;
@@ -784,13 +786,38 @@
       } catch (err) {}
     });
 
+    const KB_SETTLE_MS = 250;
     const MODS = ["Shift", "Control", "Alt", "Meta", "OS", "CapsLock"];
     addEventListener("mouseup", (e) => { if (e.button === 0) report(e); }, true);
+    // Selecting or extending a selection with the keyboard (shift+arrows, ctrl+shift+arrows, ...) means a modifier is
+    // held and many keys follow. The tooltip stays hidden through all of it and appears once the last modifier is
+    // let go, plus a short settle delay. The modifiers seen during the gesture are remembered for the summon key.
+    let kbMods = null;
+    const MOD_KEYS = ["shift", "control", "alt", "meta", "os"];
     addEventListener("keyup", (e) => {
-      if (e.shiftKey || ((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A"))) report(e);
+      const k = String(e.key);
+      if (MODS.includes(k)) {
+        if (kbMods && !MOD_KEYS.some((m) => held.has(m))) {
+          const mods = kbMods;
+          kbMods = null;
+          report(e, false, { mods, delay: KB_SETTLE_MS });
+        }
+        return;
+      }
+      if (e.shiftKey) {
+        kbMods = kbMods || { alt: false, ctrl: false, meta: false, shift: false };
+        kbMods.alt = kbMods.alt || !!e.altKey;
+        kbMods.ctrl = kbMods.ctrl || !!e.ctrlKey;
+        kbMods.meta = kbMods.meta || !!e.metaKey;
+        kbMods.shift = true;
+        if (timer) { content.clearTimeout(timer); timer = null; }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && (k === "a" || k === "A")) report(e);
     }, true);
     addEventListener("mousedown", clear, true);
-    addEventListener("keydown", (e) => { if (!MODS.includes(e.key) && !e.shiftKey) clear(); }, true);
+    // A real key (not a lone modifier) hides the tooltip: typing, and each step of a keyboard selection.
+    addEventListener("keydown", (e) => { if (!MODS.includes(e.key)) { const km = kbMods; clear(); kbMods = km && e.shiftKey ? km : null; } }, true);
     // A key press with text still selected: the browser decides whether it is the re-summon key.
     addEventListener("keydown", (e) => { if (!e.repeat) report(e, true); }, true);
     addEventListener("scroll", clear, true);

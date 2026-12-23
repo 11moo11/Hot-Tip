@@ -73,14 +73,47 @@ t = run({ doc: { activeElement: pw }, win: { getSelection: () => sel("secret", {
 t.fire("mouseup", { button: 0 }); t.flush();
 ok("password field selection is never reported", t.sent.length === 0);
 
-// 7. keyboard selection and modifier-only keys
+// 7. keyboard selection: hidden while modifiers are held, shown after the last one is released
 t = run({ win: { getSelection: () => sel("kb", { x: 1, y: 1, w: 5, h: 5 }) } });
-t.fire("keyup", { shiftKey: true, key: "ArrowRight" }); t.flush();
-ok("shift+arrow keyup reports", t.sent.length === 1);
+t.fire("keydown", { key: "Control", ctrlKey: true });
+t.fire("keydown", { key: "Shift", ctrlKey: true, shiftKey: true });
+t.fire("keydown", { key: "ArrowRight", ctrlKey: true, shiftKey: true });
+t.fire("keyup", { key: "ArrowRight", ctrlKey: true, shiftKey: true }); t.flush();
+t.fire("keydown", { key: "ArrowRight", ctrlKey: true, shiftKey: true });
+t.fire("keyup", { key: "ArrowRight", ctrlKey: true, shiftKey: true }); t.flush();
+ok("ctrl+shift+arrows never report while the modifiers are held", t.sent.length === 0);
+t.fire("keyup", { key: "Control", shiftKey: true }); t.flush();
+ok("still held: shift", t.sent.length === 0);
+t.fire("keyup", { key: "Shift" }); t.flush();
+ok("last modifier released: the tooltip appears", t.sent.length === 1 && t.sent[0][0] === "hottip:selection");
+ok("with the modifiers used during the gesture", t.sent[0][1].mods.ctrl === true && t.sent[0][1].mods.shift === true);
 t.fire("keydown", { key: "Shift", shiftKey: true });
 ok("pressing Shift alone does not clear", t.sent.length === 1);
 t.fire("keydown", { key: "x" });
 ok("typing a character clears", t.sent.length === 2 && t.sent[1][0] === "hottip:clear");
+
+const shows = (x) => x.sent.filter((m) => m[0] === "hottip:selection" && !m[1].summon).length;
+// 7b. extending again hides it; a new key press during the settle delay cancels the pending show
+t = run({ win: { getSelection: () => sel("kb", { x: 1, y: 1, w: 5, h: 5 }) } });
+t.fire("keydown", { key: "Shift", shiftKey: true });
+t.fire("keydown", { key: "ArrowLeft", shiftKey: true });
+t.fire("keyup", { key: "ArrowLeft", shiftKey: true });
+t.fire("keyup", { key: "Shift" });
+t.fire("keydown", { key: "Shift", shiftKey: true });
+t.fire("keydown", { key: "ArrowLeft", shiftKey: true });
+t.flush();
+ok("a new step during the settle delay cancels the pending tooltip", shows(t) === 0);
+t.fire("keyup", { key: "ArrowLeft", shiftKey: true });
+t.fire("keyup", { key: "Shift" }); t.flush();
+ok("and releasing at last shows it", shows(t) === 1);
+t.fire("keydown", { key: "ArrowRight", shiftKey: true });
+ok("extending a shown selection hides the tooltip again", shows(t) === 1 && t.sent[t.sent.length - 1][0] === "hottip:clear");
+
+// 7c. ctrl+A still reports straight away
+t = run({ win: { getSelection: () => sel("all", { x: 1, y: 1, w: 5, h: 5 }) } });
+t.fire("keydown", { key: "Control", ctrlKey: true });
+t.fire("keyup", { key: "a", ctrlKey: true }); t.flush();
+ok("ctrl+A reports immediately", t.sent.length === 1);
 
 // 8. scroll clears; a pending report is cancelled
 t = run({ win: { getSelection: () => sel("s", { x: 1, y: 1, w: 5, h: 5 }) } });
