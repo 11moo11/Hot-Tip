@@ -66,16 +66,16 @@ ok("length limits apply to selecting", t.calls.show.length === 0);
 t = setup(P({ holdKey: "", recallKey: "alt" }));
 t.api.onSelection(sel(t.browser));
 tap(t, "hello");
-ok("tap while the tooltip is up turns Hot Tip off", t.state.off && !t.state.tipVisible && t.calls.toast.join() === "Hot Tip off");
+ok("tap while the tooltip is up turns Hot Tip off", t.state.off && !t.state.tipVisible && t.calls.toast.length === 0);
 t.api.onSelection(sel(t.browser));
 ok("while off, selecting shows nothing", t.calls.show.length === 1 && !t.state.tipVisible);
 tap(t, "hello");
 ok("the next tap turns it on and shows the tooltip for the selection", !t.state.off && t.state.tipVisible && t.calls.show.length === 2);
 t = setup(P({ holdKey: "", recallKey: "alt" }));
 tap(t, null);
-ok("tap with nothing selected turns it off", t.state.off && t.calls.toast.join() === "Hot Tip off");
+ok("tap with nothing selected turns it off, silently", t.state.off && t.calls.toast.length === 0);
 tap(t, null);
-ok("and again turns it on, saying so", !t.state.off && t.calls.toast.join() === "Hot Tip off,Hot Tip on" && t.calls.show.length === 0);
+ok("and again turns it on, saying so", !t.state.off && t.calls.toast.join() === "Hot Tip on" && t.calls.show.length === 0);
 
 // still brings the tooltip back after Glance was closed
 t = setup(P({ holdKey: "", recallKey: "alt" }));

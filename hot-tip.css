@@ -87,7 +87,7 @@
   color: #cfe6ff;
 }
 
-/* "Hot Tip off" / "Hot Tip on" note after using the toggle key. */
+/* "Hot Tip on" note after using the toggle key with nothing selected. */
 #hot-tip-toast {
   position: fixed;
   z-index: 2147483647;

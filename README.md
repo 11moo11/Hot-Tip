@@ -95,7 +95,7 @@ By default the tooltip appears whenever you select text. Two settings under **Wh
   - On, text selected but no tooltip (say you just closed Glance): the tap brings it back, whatever the length limits.
   - On, nothing selected: the tap turns it off.
 
-  A short note says "Hot Tip off" or "Hot Tip on". The off state is shared by all windows and survives a restart.
+  Turning it off is silent; turning it on with nothing selected shows a short "Hot Tip on" note. The off state is shared by all windows and survives a restart.
   Holding the summon key to select is not a tap, and neither is Cmd+C or Alt+Tab. A plain key typed into a text box is
   ignored.
   If the summon key is empty and the toggle key is left as "Same as summon", there is no toggle key, so set one.

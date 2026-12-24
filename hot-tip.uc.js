@@ -1093,7 +1093,7 @@
     log("show: " + text.length + " chars at " + Math.round(p.left) + "," + Math.round(p.top) + (p.below ? " (below)" : ""));
   }
 
-  // A short note near the bottom of the page, so switching Hot Tip off or on is never silent.
+  // A short "Hot Tip on" note near the bottom of the page, for turning it on with no selection to show it on.
   let toastEl = null;
   let toastTimer = null;
   function toast(text, browser) {
@@ -1176,7 +1176,6 @@
     if (action === "off") {
       setOff(true);
       hideTip("turned off by the toggle key");
-      toast("Hot Tip off", msg.target);
       return;
     }
     if (action === "on") setOff(false);
