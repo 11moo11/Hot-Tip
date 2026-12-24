@@ -14,7 +14,7 @@ const ok = (l, c) => { console.log((c ? "PASS" : "FAIL") + "  " + l); if (!c) fa
 
 function setup(prefs) {
   const calls = { show: [], hide: [], sent: [], logs: [] };
-  const state = { tipVisible: false, current: null };
+  const state = { tipVisible: false, current: null, now: 1e6, auto: true };
   const browser = { messageManager: { sendAsyncMessage: (n, d) => calls.sent.push([n, d]) } };
   const env = {
     clamp: (v, lo2, hi2) => Math.min(hi2, Math.max(lo2, v)),
@@ -27,10 +27,13 @@ function setup(prefs) {
     gBrowser: { selectedBrowser: browser },
     getTip: () => ({ hasAttribute: () => state.tipVisible }),
     getCurrent: () => state.current,
+    Date: { now: () => state.now },
   };
   const body = logic + "\nlet heldKeys0;\n" + region.replace(/\btip\b/g, "getTip()").replace(/\bcurrent\b/g, "getCurrent()") +
     "\nreturn { onSelection, onChromeKeydown, heldKeys, markCleared };";
-  const api = new Function(...Object.keys(env), body)(...Object.values(env));
+  const raw = new Function(...Object.keys(env), body)(...Object.values(env));
+  // each call is a separate key press unless a test sets state.auto = false
+  const api = Object.assign({}, raw, { onSelection: (m) => { if (state.auto) state.now += 1000; return raw.onSelection(m); } });
   return { api, calls, state, browser };
 }
 
@@ -81,9 +84,10 @@ ok("pressing it again brings it back", t.state.tipVisible && t.calls.show.length
 // plain key: the page's keydown clear hides the tooltip just before the key report arrives
 t = setup(P({ holdKey: "z" }));
 t.api.onSelection(sel(t.browser, { keys: ["z"] }));
-t.api.markCleared(); t.state.tipVisible = false;
+t.api.markCleared(); t.state.tipVisible = false; t.state.auto = false; t.state.now += 50;
 t.api.onSelection(sel(t.browser, { summon: true, keys: ["z"] }));
 ok("a plain re-summon key still dismisses (clear arrived first)", t.calls.show.length === 1 && !t.state.tipVisible);
+t.state.now += 1000;
 t.api.onSelection(sel(t.browser, { summon: true, keys: ["z"] }));
 ok("and the next press shows it again", t.calls.show.length === 2);
 // in the browser window itself
@@ -91,6 +95,21 @@ t = setup(P({ holdKey: "alt" }));
 t.api.onSelection(sel(t.browser, { mods: { alt: true } }));
 t.api.onChromeKeydown({ key: "Alt", altKey: true, repeat: false });
 ok("browser-window key press dismisses too", !t.state.tipVisible && t.calls.sent.length === 0);
+
+// one key press seen twice (page frame script + browser window relay) must not show and then dismiss
+t = setup(P({ holdKey: "alt" }));
+t.state.auto = false;
+t.api.onSelection(sel(t.browser, { summon: true, mods: { alt: true } }));
+t.state.now += 30;
+t.api.onSelection(sel(t.browser, { summon: true, mods: { alt: true } }));
+ok("the duplicate of the same key press is ignored (stays shown)", t.state.tipVisible && t.calls.show.length === 1 && t.calls.hide.length === 0);
+t.state.now += 1000;
+t.api.onSelection(sel(t.browser, { summon: true, mods: { alt: true } }));
+ok("a later press does dismiss", !t.state.tipVisible);
+// a key typed into the page is left to the page's frame script
+t = setup(P({ holdKey: "alt" }));
+t.api.onChromeKeydown({ key: "Alt", altKey: true, target: { localName: "browser" } });
+ok("browser-window handler ignores keys that went to the page", t.calls.sent.length === 0);
 
 // summon-type message when recall is separate
 t = setup(P({ holdKey: "alt", recallKey: "cmd" }));

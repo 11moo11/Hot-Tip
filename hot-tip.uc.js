@@ -1018,6 +1018,7 @@
   function summonText() { return strPref("holdKey", "", TEXT_ROOT); }
   function recallText() { return resolveRecall(strPref("recallKey", "Same as summon", TEXT_ROOT), summonText()); }
 
+  let lastSummonAt = 0;
   const lastClear = { at: 0, wasVisible: false };
   function markCleared() {
     lastClear.at = Date.now();
@@ -1032,6 +1033,11 @@
       // A key press with text already selected: only the re-summon key brings the tooltip back.
       const rb = parseBinding(recallText());
       if (isEmptyBinding(rb) || !bindingMatches(rb, d)) return;
+      // One physical key press can arrive twice (once from the page's frame script, once relayed to the browser
+      // window), which would show the tooltip and then dismiss it straight away. Handle only the first.
+      const now = Date.now();
+      if (now - lastSummonAt < 300) return;
+      lastSummonAt = now;
       // Pressed while the tooltip is up: dismiss it. (A plain key also clears the page selection state first, which
       // hides the tooltip a few ms before this arrives; markCleared remembers that it was up.)
       if ((tip && tip.hasAttribute("hot-tip-visible")) || (lastClear.wasVisible && Date.now() - lastClear.at < 400)) {
@@ -1061,6 +1067,10 @@
   function onChromeKeydown(e) {
     heldKeys.add(String(e.key).toLowerCase());
     if (e.repeat) return;
+    // A key typed into the web page is already handled by the page's frame script; only handle keys with focus
+    // elsewhere in the browser window (toolbar, a closed Glance, ...).
+    const tg = e.target;
+    if (tg && tg.localName === "browser") return;
     const b = parseBinding(recallText());
     if (isEmptyBinding(b)) return;
     const state = {
