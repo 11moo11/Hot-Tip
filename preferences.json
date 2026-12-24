@@ -162,16 +162,16 @@
   {
     "type": "string",
     "property": "zen.hottip-text.holdKey",
-    "label": "Summon key: Hold this key while selecting to show the tooltip (empty = always show). Examples: alt, ctrl+shift, cmd",
+    "label": "Hold-to-show key (optional, for more control): If set, the tooltip only appears when you hold this while selecting. Leave empty to show it on every selection. Examples: alt, ctrl+shift, cmd",
     "defaultValue": "",
-    "placeholder": "e.g. alt"
+    "placeholder": "empty = always show"
   },
   {
     "type": "string",
     "property": "zen.hottip-text.recallKey",
-    "label": "Toggle key: Tap to turn Hot Tip off or on. With text selected and no tooltip showing, a tap brings it back. \"Same as summon\" uses the summon key. Examples: alt, ctrl+shift, cmd",
-    "defaultValue": "Same as summon",
-    "placeholder": "Same as summon"
+    "label": "Toggle key: Tap to hide the tooltip, or to bring it back for the text you have selected. \"Same as hold key\" uses the hold-to-show key. Examples: alt, ctrl+shift, cmd",
+    "defaultValue": "Same as hold key",
+    "placeholder": "Same as hold key"
   },
   {
     "type": "dropdown",

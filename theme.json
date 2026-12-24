@@ -4,7 +4,7 @@
   "description": "Select text and a small tooltip pops up with Search (default engine, in Glance), Copy, any right-click action you pin, and automatic money and unit conversion.",
   "homepage": "https://github.com/11moo11/Hot-Tip",
   "author": "11moo11",
-  "version": "0.9.1",
+  "version": "0.9.2",
   "createdAt": "2026-12-10",
   "readme": "https://raw.githubusercontent.com/11moo11/Hot-Tip/main/README.md",
   "tags": [
@@ -32,5 +32,5 @@
       ]
     }
   },
-  "updatedAt": "2026-12-24T04:47:47Z"
+  "updatedAt": "2026-12-24T04:56:16Z"
 }

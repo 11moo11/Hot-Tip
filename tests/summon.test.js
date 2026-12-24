@@ -13,8 +13,8 @@ let failed = 0;
 const ok = (l, c) => { console.log((c ? "PASS" : "FAIL") + "  " + l); if (!c) failed++; };
 
 function setup(prefs) {
-  const calls = { show: [], hide: [], toast: [], sent: [], logs: [] };
-  const state = { tipVisible: false, now: 1e6, off: false };
+  const calls = { show: [], hide: [], sent: [], logs: [] };
+  const state = { tipVisible: false, now: 1e6 };
   const browser = { messageManager: { sendAsyncMessage: (n, d) => calls.sent.push([n, d]) } };
   const env = {
     clamp: (v, lo2, hi2) => Math.min(hi2, Math.max(lo2, v)),
@@ -24,10 +24,8 @@ function setup(prefs) {
     log: (m) => calls.logs.push(m),
     showTip: (text) => { calls.show.push(text); state.tipVisible = true; },
     hideTip: (why) => { calls.hide.push(why); state.tipVisible = false; },
-    toast: (text) => calls.toast.push(text),
     gBrowser: { selectedBrowser: browser },
     getTip: () => ({ hasAttribute: () => state.tipVisible }),
-    P: { getBoolPref: () => state.off, setBoolPref: (_, v) => { state.off = v; } },
     Date: { now: () => state.now },
   };
   const body = logic + "\n" + region.replace(/\btip\b/g, "getTip()") +
@@ -51,7 +49,7 @@ let t = setup(P({ holdKey: "alt" }));
 t.api.onSelection(sel(t.browser, { mods: { alt: true } }));
 ok("selection with the summon key held shows the tooltip", t.calls.show.length === 1);
 t.api.onSelection(sel(t.browser, { mods: {} }));
-ok("selection without the summon key hides it", t.calls.show.length === 1 && t.calls.hide.includes("summon key not held"));
+ok("selection without the summon key hides it", t.calls.show.length === 1 && t.calls.hide.includes("hold-to-show key not held"));
 t = setup(P({ holdKey: "" }));
 t.api.onSelection(sel(t.browser, {}));
 ok("with no summon key every selection shows", t.calls.show.length === 1);
@@ -62,67 +60,66 @@ t = setup(P({ holdKey: "" }));
 t.api.onSelection(sel(t.browser, { text: "a" }));
 ok("length limits apply to selecting", t.calls.show.length === 0);
 
-// the toggle: showing -> off, off -> on, and it stays that way
+// the toggle key: showing -> gone, not showing -> back
 t = setup(P({ holdKey: "", recallKey: "alt" }));
 t.api.onSelection(sel(t.browser));
 tap(t, "hello");
-ok("tap while the tooltip is up turns Hot Tip off", t.state.off && !t.state.tipVisible && t.calls.toast.length === 0);
-t.api.onSelection(sel(t.browser));
-ok("while off, selecting shows nothing", t.calls.show.length === 1 && !t.state.tipVisible);
+ok("tap while the tooltip is up dismisses it", !t.state.tipVisible && t.calls.show.length === 1);
 tap(t, "hello");
-ok("the next tap turns it on and shows the tooltip for the selection", !t.state.off && t.state.tipVisible && t.calls.show.length === 2);
+ok("the next tap brings it back for the selection", t.state.tipVisible && t.calls.show.length === 2);
+tap(t, "hello");
+t.api.onSelection(sel(t.browser, { text: "another word" }));
+ok("dismissing does not switch the mod off: the next selection shows as usual", t.state.tipVisible && t.calls.show[t.calls.show.length - 1] === "another word");
 t = setup(P({ holdKey: "", recallKey: "alt" }));
 tap(t, null);
-ok("tap with nothing selected turns it off, silently", t.state.off && t.calls.toast.length === 0);
-tap(t, null);
-ok("and again turns it on, saying so", !t.state.off && t.calls.toast.join() === "Hot Tip on" && t.calls.show.length === 0);
-
-// still brings the tooltip back after Glance was closed
+ok("with nothing selected a tap does nothing", t.calls.show.length === 0 && !t.state.tipVisible);
+tap(t, "picked");
+ok("and leaves nothing switched off", t.state.tipVisible);
 t = setup(P({ holdKey: "", recallKey: "alt" }));
-tap(t, "still selected");
-ok("on, hidden, text selected: the tap shows it", !t.state.off && t.calls.show[0] === "still selected");
 tap(t, "x".repeat(600));
-ok("(the tooltip is up, so that tap turns it off)", t.state.off);
-tap(t, "x".repeat(600));
-ok("asked for by key, the length limits do not apply", t.calls.show[t.calls.show.length - 1].length === 600);
+ok("asked for by key, the length limits do not apply", t.calls.show.length === 1);
 
 // only the exact binding counts
 t = setup(P({ holdKey: "", recallKey: "alt" }));
 tap(t, "hello", chord({ alt: true }, ["tab"]));
 tap(t, "hello", chord({ meta: true }));
-ok("other keys and combos do nothing", !t.state.off && t.calls.show.length === 0 && t.calls.toast.length === 0);
+ok("other keys and combos do nothing", t.calls.show.length === 0);
 
-// same key for summoning and toggling
+// same key for holding and toggling
 t = setup(P({ holdKey: "alt" }));
 t.api.onSelection(sel(t.browser, { mods: { alt: true } }));
 tap(t, "hello");
-ok("'Same as summon': tapping the summon key toggles", t.state.off);
+ok("'Same as hold key': tapping it dismisses", !t.state.tipVisible);
+tap(t, "hello");
+ok("and tapping again brings it back", t.state.tipVisible);
+for (const old of ["Same as summon", "Same as hold key"]) {
+  t = setup(P({ holdKey: "alt", recallKey: old }));
+  tap(t, "hello");
+  ok("'" + old + "' means the hold-to-show key", t.calls.show.length === 1);
+}
 
-// no toggle key at all: nothing can switch it off, and an old off state is ignored
+// no toggle key at all
 t = setup(P({ holdKey: "" }));
 tap(t, "hello");
-ok("no toggle key: taps do nothing", !t.state.off && t.calls.show.length === 0);
-t.state.off = true;
-t.api.onSelection(sel(t.browser));
-ok("no toggle key: a leftover off state does not hide the tooltip for good", t.calls.show.length === 1);
+ok("no toggle key: taps do nothing", t.calls.show.length === 0);
 
 // plain key bindings
 t = setup(P({ holdKey: "", recallKey: "z" }));
 tap(t, "hello", chord({}, ["z"]), { editable: true });
-ok("a plain key typed into a text box is just typing", !t.state.off && t.calls.show.length === 0);
+ok("a plain key typed into a text box is just typing", t.calls.show.length === 0);
 t = setup(P({ holdKey: "", recallKey: "z" }));
 t.api.onSelection(sel(t.browser));
 t.state.now += 500;
 t.api.markCleared(); t.state.tipVisible = false; t.state.now += 80; // keydown hid it, keyup follows
 t.api.onTap({ target: t.browser, data: { chord: chord({}, ["z"]), sel: { text: "hello", rect: {} } } });
-ok("a plain key still counts the tooltip as showing", t.state.off);
+ok("a plain key still counts the tooltip as showing", t.calls.show.length === 1 && !t.state.tipVisible);
 
 // one physical tap seen twice (page + browser window relay)
 t = setup(P({ holdKey: "", recallKey: "alt" }));
 tap(t, "hello");
 t.state.now += 30;
 t.api.onTap({ target: t.browser, data: { chord: ALT, sel: { text: "hello", rect: {} } } });
-ok("the duplicate is ignored", !t.state.off && t.calls.show.length === 1);
+ok("the duplicate is ignored", t.state.tipVisible && t.calls.show.length === 1);
 
 // taps while focus is in the browser window
 const press = (t, down, up) => { t.api.onChromeKeydown(down); t.api.onChromeKeyup(up || { key: down.key }); };

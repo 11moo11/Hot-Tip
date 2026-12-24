@@ -82,24 +82,22 @@ Selecting or extending text with the keyboard (shift+arrows, ctrl+shift+arrows, 
 hidden while you do it. It appears about a quarter of a second after you let go of the last modifier key, and goes
 away again as soon as you extend the selection further. Ctrl/Cmd+A shows it straight away.
 
-## Summon key and toggle key
+## Toggle key and hold-to-show key
 
-By default the tooltip appears whenever you select text. Two settings under **When it appears** change that:
+Both are under **When it appears** on the settings page.
 
-- **Summon key**: hold this while selecting to show the tooltip, e.g. `alt`, `ctrl+shift` or `cmd`. Leave it empty to
-  always show it. A plain key works too (`z`, `space`), but modifiers are safer since a plain key also types into the page.
-- **Toggle key**: **tap** it (press and let go, with nothing else in between) to turn Hot Tip off or on. It defaults to
-  **Same as summon**; type a different key or combo to use a separate one.
-  - Tooltip showing: the tap turns Hot Tip **off**. Selecting text shows nothing until you tap again.
-  - Off: the tap turns it **on**, and shows the tooltip if text is still selected.
-  - On, text selected but no tooltip (say you just closed Glance): the tap brings it back, whatever the length limits.
-  - On, nothing selected: the tap turns it off.
+- **Toggle key**: **tap** it (press and let go, with nothing else in between). If the tooltip is showing on your
+  selection, it goes away. If text is selected and no tooltip is showing (you dismissed it, or just closed Glance), it
+  comes back, whatever the length limits. With nothing selected it does nothing. It never turns the mod off: your next
+  selection gets a tooltip as usual. It defaults to **Same as hold key**; type a different key or combo to use a
+  separate one.
+- **Hold-to-show key** (optional, for more control): if set, the tooltip only appears when you hold this while
+  selecting, e.g. `alt`, `ctrl+shift` or `cmd`. Leave it empty to show it on every selection. A plain key works too
+  (`z`, `space`), but modifiers are safer since a plain key also types into the page.
 
-  Turning it off is silent; turning it on with nothing selected shows a short "Hot Tip on" note. The off state is shared by all windows and survives a restart.
-  Holding the summon key to select is not a tap, and neither is Cmd+C or Alt+Tab. A plain key typed into a text box is
-  ignored.
-  If the summon key is empty and the toggle key is left as "Same as summon", there is no toggle key, so set one.
-  On Windows, tapping Alt by itself can also open the menu bar; choose another key if that gets in the way.
+Holding a key to select is not a tap, and neither is Cmd+C or Alt+Tab. A plain key typed into a text box is ignored.
+If the hold-to-show key is empty and the toggle key is left as "Same as hold key", there is no toggle key, so set one.
+On Windows, tapping Alt by itself can also open the menu bar; choose another key if that gets in the way.
 
 ## Install
 
@@ -116,8 +114,8 @@ Open the mod's settings on the Sine mods page. Changes apply instantly. Every se
 | Convert money (and total several amounts) / convert measurements / add up several numbers | `convertMoney`, `convertUnits`, `sumNumbers` | on |
 | Convert money into | `zen.hottip-text.targetCurrency` (its own namespace) | Auto |
 | Convert measurements into | `unitSystem` | Auto (0 = Auto, 1 = Metric, 2 = Imperial) |
-| Summon key | `zen.hottip-text.holdKey` (its own namespace) | empty = always show |
-| Toggle key | `zen.hottip-text.recallKey` (its own namespace) | Same as summon |
+| Hold-to-show key | `zen.hottip-text.holdKey` (its own namespace) | empty = always show |
+| Toggle key | `zen.hottip-text.recallKey` (its own namespace) | Same as hold key |
 | Minimum selection length (characters) | `minLength` | 2 |
 | Maximum selection length (characters) | `maxLength` | 500 |
 | Open in a new tab if Glance is unavailable | `fallbackToTab` | on |

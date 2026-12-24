@@ -51,10 +51,10 @@
 
   // Text settings live in their own namespaces (the settings validator only knows booleans and integers under
   // PREF_ROOT). zen.hottip-pins.ids: comma-separated right-click menu item ids typed on the settings page.
-  // zen.hottip-text.holdKey ("Summon key"): the key(s) to hold while selecting, empty = always show.
+  // zen.hottip-text.holdKey ("Hold-to-show key", optional): the key(s) to hold while selecting, empty = always show.
   // zen.hottip-text.targetCurrency: currency to convert money into; "Auto" = the system region's currency.
-  // zen.hottip-text.recallKey ("Re-summon key"): key(s) that bring the tooltip back for a selection that is still
-  // there (e.g. after closing Glance); "Same as summon" (the default) means use the summon key.
+  // zen.hottip-text.recallKey ("Toggle key"): tap to hide the tooltip or bring it back for the selected text;
+  // "Same as hold key" (the default) means use the hold-to-show key.
   const PINS_ROOT = "zen.hottip-pins.";
   const TEXT_ROOT = "zen.hottip-text.";
 
@@ -75,7 +75,11 @@
     const branch = P.getDefaultBranch("");
     try { branch.setStringPref(PINS_ROOT + "ids", ""); } catch (e) {}
     try { branch.setStringPref(TEXT_ROOT + "holdKey", ""); } catch (e) {}
-    try { branch.setStringPref(TEXT_ROOT + "recallKey", "Same as summon"); } catch (e) {}
+    try { branch.setStringPref(TEXT_ROOT + "recallKey", "Same as hold key"); } catch (e) {}
+    // The setting it refers to was renamed; keep what people see in the box in step.
+    try {
+      if (P.getStringPref(TEXT_ROOT + "recallKey") === "Same as summon") P.setStringPref(TEXT_ROOT + "recallKey", "Same as hold key");
+    } catch (e) {}
     try { branch.setStringPref(TEXT_ROOT + "targetCurrency", "Auto"); } catch (e) {}
   })();
   function strPref(name, def, root) {
@@ -256,7 +260,7 @@
     return !b.keys.length && !Object.values(b.mods).some(Boolean);
   }
 
-  // The re-summon setting: empty or anything starting with "same" ("Same as summon") means the summon key.
+  // The toggle key setting: empty or anything starting with "same" ("Same as hold key") means the hold-to-show key.
   function resolveRecall(recallText, summonText) {
     const t = String(recallText == null ? "" : recallText).trim();
     if (!t || /^same\b/i.test(t)) return String(summonText == null ? "" : summonText);
@@ -264,7 +268,7 @@
   }
 
   // The toggle key works on a *tap*: pressed and let go again quickly, with nothing else in between. That way it can
-  // be the same key as the summon key (which is held while dragging), and Cmd+C or Alt+Tab never flip anything.
+  // be the same key as the hold-to-show key (held while dragging), and Cmd+C or Alt+Tab never trigger it.
   // Self-contained because it is also copied into the page's frame script.
   function makeTapDetector(now) {
     const MOD_NAMES = { alt: "alt", control: "ctrl", meta: "meta", os: "meta", shift: "shift" };
@@ -298,18 +302,17 @@
     };
   }
 
-  // Unlike the summon key, a tap has to be exactly the binding: nothing missing and nothing extra.
+  // Unlike the hold-to-show key, a tap has to be exactly the binding: nothing missing and nothing extra.
   function tapMatches(binding, chord) {
     for (const name of Object.keys(binding.mods)) if (binding.mods[name] !== !!chord.mods[name]) return false;
     return binding.keys.length === chord.keys.length && binding.keys.every((k) => chord.keys.includes(k));
   }
 
-  // What a tap of the toggle key does. off: Hot Tip is switched off; up: the tooltip is on screen (or was until this
-  // very key press); hasSelection: the page has text selected.
-  function toggleAction(off, up, hasSelection) {
-    if (off) return "on";
-    if (up) return "off";
-    return hasSelection ? "show" : "off";
+  // What a tap of the toggle key does. up: the tooltip is on screen (or was until this very key press);
+  // hasSelection: the page has text selected. It only ever concerns the tooltip in front of you.
+  function toggleAction(up, hasSelection) {
+    if (up) return "hide";
+    return hasSelection ? "show" : null;
   }
 
   // Button text for a pinned id: a label saved at pin time, else a known name, else made from the id.
@@ -867,7 +870,7 @@
     addEventListener("mouseup", (e) => { if (e.button === 0) report(e); }, true);
     // Selecting or extending a selection with the keyboard (shift+arrows, ctrl+shift+arrows, ...) means a modifier is
     // held and many keys follow. The tooltip stays hidden through all of it and appears once the last modifier is
-    // let go, plus a short settle delay. The modifiers seen during the gesture are remembered for the summon key.
+    // let go, plus a short settle delay. The modifiers seen during the gesture are remembered for the hold-to-show key.
     let kbMods = null;
     const MOD_KEYS = ["shift", "control", "alt", "meta", "os"];
     addEventListener("keyup", (e) => {
@@ -1093,37 +1096,10 @@
     log("show: " + text.length + " chars at " + Math.round(p.left) + "," + Math.round(p.top) + (p.below ? " (below)" : ""));
   }
 
-  // A short "Hot Tip on" note near the bottom of the page, for turning it on with no selection to show it on.
-  let toastEl = null;
-  let toastTimer = null;
-  function toast(text, browser) {
-    if (!toastEl || !toastEl.isConnected) {
-      toastEl = h("div", null, { id: "hot-tip-toast", role: "status" });
-      document.documentElement.appendChild(toastEl);
-    }
-    const br = browser.getBoundingClientRect();
-    toastEl.textContent = text;
-    toastEl.style.left = (br.left + br.right) / 2 + "px";
-    toastEl.style.top = br.bottom - 64 + "px";
-    toastEl.setAttribute("hot-tip-visible", "");
-    if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.removeAttribute("hot-tip-visible"), 1400);
-  }
-
   function summonText() { return strPref("holdKey", "", TEXT_ROOT); }
-  // The toggle key ("recallKey": it began life as the re-summon key). "Same as summon" means the summon key.
-  function toggleText() { return resolveRecall(strPref("recallKey", "Same as summon", TEXT_ROOT), summonText()); }
-
-  // Switched off by the toggle key. Shared by all windows and kept across restarts. With no toggle key configured
-  // there would be no way back, so then it does not count.
-  const OFF_PREF = "zen.hottip-state.off";
-  function isOff() {
-    if (isEmptyBinding(parseBinding(toggleText()))) return false;
-    try { return P.getBoolPref(OFF_PREF, false); } catch (e) { return false; }
-  }
-  function setOff(off) {
-    try { P.setBoolPref(OFF_PREF, off); } catch (e) { log("could not save the on/off state: " + e, true); }
-  }
+  // The toggle key ("recallKey": it began life as the re-summon key). "Same as hold key" means the hold-to-show key
+  // (stored as "holdKey").
+  function toggleText() { return resolveRecall(strPref("recallKey", "Same as hold key", TEXT_ROOT), summonText()); }
 
   const lastClear = { at: 0, wasVisible: false };
   function markCleared() {
@@ -1135,13 +1111,9 @@
     if (msg.target !== gBrowser.selectedBrowser) return; // background tab
     const d = msg.data || {};
     const { text, rect } = d;
-    if (isOff()) {
-      hideTip("Hot Tip is switched off");
-      return;
-    }
     if (!bindingMatches(parseBinding(summonText()), d)) {
-      log("skip: the summon key (" + summonText() + ") was not held");
-      hideTip("summon key not held");
+      log("skip: the hold-to-show key (" + summonText() + ") was not held");
+      hideTip("hold-to-show key not held");
       return;
     }
     if (!isShowable(text, pref("minLength"), pref("maxLength"))) {
@@ -1171,17 +1143,11 @@
     const justCleared = lastClear.wasVisible && lastClear.at >= now - (d.chord.since || 0) - 100;
     lastClear.wasVisible = false;
     const hasSelection = !!(d.sel && cleanQuery(d.sel.text));
-    const action = toggleAction(isOff(), visible || justCleared, hasSelection);
-    log("toggle key: " + action);
-    if (action === "off") {
-      setOff(true);
-      hideTip("turned off by the toggle key");
-      return;
-    }
-    if (action === "on") setOff(false);
+    const action = toggleAction(visible || justCleared, hasSelection);
+    log("toggle key: " + (action || "nothing selected"));
+    if (action === "hide") hideTip("toggle key");
     // Asked for by key, so the length limits do not apply.
-    if (hasSelection) showTip(d.sel.text, d.sel.rect, msg.target);
-    else toast("Hot Tip on", msg.target);
+    else if (action === "show") showTip(d.sel.text, d.sel.rect, msg.target);
   }
 
   // Taps while focus is in the browser window rather than the page. Keys typed into the page are left to the page's
