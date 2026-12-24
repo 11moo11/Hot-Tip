@@ -22,7 +22,7 @@ ok("updatedAt is not before createdAt", t >= Date.parse(theme.createdAt));
 ok("version looks like x.y.z", /^\d+\.\d+\.\d+$/.test(theme.version));
 
 // "Did the mod change without a new updatedAt?" (skipped if git isn't available)
-const CODE = ["hot-tip.uc.js", "hot-tip.css", "preferences.json"];
+const CODE = ["hot-tip.uc.js", "hot-tip-settings.uc.js", "hot-tip.css", "preferences.json"];
 const git = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
 try {
   const stampAt = (rev) => {

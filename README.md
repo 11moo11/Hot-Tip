@@ -64,6 +64,13 @@ chip to copy its value. If the selection has none of these, no chip appears at a
   hours. The request contains nothing about your selection (not the text, not even the currency): it is the same download
   for everyone.
 
+## Reordering the Hot Tips
+
+On Hot Tip's settings page, under Hot Tips, the buttons you switched on appear as a list. Drag a handle (or focus it and
+use the arrow keys) to change their left-to-right order on the tooltip. This list is drawn by a second small script,
+`hot-tip-settings.uc.js`, that Sine runs inside its settings page; if it does not run for any reason, a plain text box
+("Order of the Hot Tips") shows up instead, where you can type the names in order.
+
 ## Keyboard selection
 
 Selecting or extending text with the keyboard (shift+arrows, ctrl+shift+arrows, shift+home/end...) keeps the tooltip
@@ -106,7 +113,7 @@ Open the mod's settings on the Sine mods page. Changes apply instantly. Every se
 | Open in a new tab if Glance is unavailable | `fallbackToTab` | on |
 | Hot Tips: Search, Copy | `pinSearch`, `pinCopy` | on |
 | Hot Tips: Select All, Translate, Look Up, Print, Private search, Cut, Paste, View Source, Screenshot | `pinSelectAll`, `pinTranslate`, `pinLookUp`, `pinPrint`, `pinPrivateSearch`, `pinCut`, `pinPaste`, `pinViewSource`, `pinScreenshot` | off |
-| Order of the Hot Tips | `zen.hottip-pins.order` (its own namespace) | empty (usual order) |
+| Order of the Hot Tips | `zen.hottip-pins.order` (its own namespace; set by dragging in the list, or typed) | empty (usual order) |
 | Other pinned item ids | `zen.hottip-pins.ids` (its own namespace) | empty |
 | Debug mode | `debug` | off |
 | Save the debug log to the Desktop | `logToFile` | on (needs debug) |
