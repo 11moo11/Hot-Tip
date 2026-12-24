@@ -213,6 +213,21 @@
     return out;
   }
 
+  // Put the shown Hot Tips in the user's order. `text` is a comma-separated list of names ("search, select all") or
+  // right-click item ids; `aliases` maps a normalised name (lower case, letters and digits only) to an item id.
+  // Listed items that are on come first in the listed order; everything else keeps its place after them.
+  function orderPins(ids, text, aliases) {
+    const norm = (x) => String(x).toLowerCase().replace(/[^a-z0-9]/g, "");
+    const wanted = [];
+    for (const tok of String(text == null ? "" : text).split(/[,;\n]+/)) {
+      const t = tok.trim();
+      if (!t) continue;
+      const id = ids.includes(t) ? t : ids.find((i) => norm(i) === norm(t)) || (aliases && aliases[norm(t)]);
+      if (id && ids.includes(id) && !wanted.includes(id)) wanted.push(id);
+    }
+    return [...wanted, ...ids.filter((i) => !wanted.includes(i))];
+  }
+
   // "alt", "ctrl+shift", "cmd", "alt+z" ... -> { mods: {alt, ctrl, meta, shift}, keys: [other keys] }.
   function parseBinding(text) {
     const mods = { alt: false, ctrl: false, meta: false, shift: false };
@@ -851,7 +866,11 @@
   // The Hot Tips (tooltip buttons), as [{ id, label }]: quick-pick checkboxes first, then typed ids.
   function pinnedItems() {
     const flagIds = Object.entries(FLAG_ITEMS).filter(([k]) => pref(k)).map(([, id]) => id);
-    return pinnedList(flagIds, strPref("ids")).map((id) => ({ id, label: labelFor(id, null) }));
+    const aliases = {};
+    for (const [k, id] of Object.entries(FLAG_ITEMS)) aliases[k.replace(/^pin/, "").toLowerCase()] = id;
+    aliases.search = "context-searchselect";
+    const ids = orderPins(pinnedList(flagIds, strPref("ids")), strPref("order"), aliases);
+    return ids.map((id) => ({ id, label: labelFor(id, null) }));
   }
 
   // ---- Converters (money and measurements) ----------------------------------------------------------

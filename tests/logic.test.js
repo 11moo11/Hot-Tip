@@ -15,9 +15,9 @@ function block(name) {
 }
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
-const { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, labelFor, parseBinding, bindingMatches, isEmptyBinding, resolveRecall } = new Function(
+const { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, labelFor, parseBinding, bindingMatches, isEmptyBinding, resolveRecall, orderPins } = new Function(
   "clamp",
-  block("logic") + "\nreturn { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, labelFor, parseBinding, bindingMatches, isEmptyBinding, resolveRecall };"
+  block("logic") + "\nreturn { cleanQuery, isShowable, computePlacement, buildGlanceData, parseIds, pinnedList, labelFor, parseBinding, bindingMatches, isEmptyBinding, resolveRecall, orderPins };"
 )(clamp);
 
 let failed = 0;
@@ -69,6 +69,13 @@ ok("ids split on commas, spaces and new lines", parseIds("a-b, c_d;e\nf g").join
 ok("junk ids are dropped", parseIds("ok, bad!id, <x>, fine.1").join("|") === "ok|fine.1");
 ok("empty/null give no ids", parseIds("").length === 0 && parseIds(null).length === 0);
 ok("quick pins come first, typed ones after", pinnedList(["context-selectall"], "context-cut").join("|") === "context-selectall|context-cut");
+const AL = { search: "context-searchselect", copy: "context-copy", selectall: "context-selectall" };
+const base = ["context-searchselect", "context-copy", "context-selectall"];
+ok("order: listed names go first", orderPins(base, "copy, select all", AL).join("|") === "context-copy|context-selectall|context-searchselect");
+ok("order: empty keeps the default", orderPins(base, "", AL).join("|") === base.join("|"));
+ok("order: unknown and switched-off names are ignored", orderPins(base, "nope, cut, copy", AL).join("|") === "context-copy|context-searchselect|context-selectall");
+ok("order: ids work, case and spacing do not matter", orderPins(base, " Context-Selectall ; COPY", AL).join("|") === "context-selectall|context-copy|context-searchselect");
+ok("order: repeats count once", orderPins(base, "copy, copy", AL).length === 3);
 ok("duplicates are removed", pinnedList(["context-cut"], "context-cut, context-cut").length === 1);
 ok("Search and Copy are ordinary pins and dedupe like any other", pinnedList(["context-searchselect", "context-copy"], "context-copy, context-cut").join("|") === "context-searchselect|context-copy|context-cut");
 ok("Search and Copy have friendly labels", labelFor("context-searchselect", null) === "Search" && labelFor("context-copy", null) === "Copy");

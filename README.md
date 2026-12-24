@@ -106,6 +106,7 @@ Open the mod's settings on the Sine mods page. Changes apply instantly. Every se
 | Open in a new tab if Glance is unavailable | `fallbackToTab` | on |
 | Hot Tips: Search, Copy | `pinSearch`, `pinCopy` | on |
 | Hot Tips: Select All, Translate, Look Up, Print, Private search, Cut, Paste, View Source, Screenshot | `pinSelectAll`, `pinTranslate`, `pinLookUp`, `pinPrint`, `pinPrivateSearch`, `pinCut`, `pinPaste`, `pinViewSource`, `pinScreenshot` | off |
+| Order of the Hot Tips | `zen.hottip-pins.order` (its own namespace) | empty (usual order) |
 | Other pinned item ids | `zen.hottip-pins.ids` (its own namespace) | empty |
 | Debug mode | `debug` | off |
 | Save the debug log to the Desktop | `logToFile` | on (needs debug) |

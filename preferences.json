@@ -165,6 +165,14 @@
   },
   {
     "type": "string",
+    "property": "zen.hottip-pins.order",
+    "label": "Order of the Hot Tips, left to right. Type their names, comma-separated. Ones you leave out follow in the usual order.",
+    "defaultValue": "",
+    "placeholder": "search, copy, select all",
+    "margin": "8px 0 0 0"
+  },
+  {
+    "type": "string",
     "property": "zen.hottip-pins.ids",
     "label": "Any other right-click item: its id, comma-separated (ids are listed in the mod's README)",
     "defaultValue": "",
