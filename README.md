@@ -64,12 +64,17 @@ chip to copy its value. If the selection has none of these, no chip appears at a
   hours. The request contains nothing about your selection (not the text, not even the currency): it is the same download
   for everyone.
 
-## Reordering the Hot Tips
+## Choosing and ordering the Hot Tips
 
-On Hot Tip's settings page, under Hot Tips, the buttons you switched on appear as a list. Drag a handle (or focus it and
-use the arrow keys) to change their left-to-right order on the tooltip. This list is drawn by a second small script,
-`hot-tip-settings.uc.js`, that Sine runs inside its settings page; if it does not run for any reason, a plain text box
-("Order of the Hot Tips") shows up instead, where you can type the names in order.
+The **Hot Tips** part of the settings page is one editor:
+
+- **On the tooltip**: the buttons you have now, left to right. Drag a handle to reorder (or focus it and use the up and
+  down arrow keys), and use **x** to remove one.
+- **Add a button**: click one to add it to the end.
+- **Other right-click item**: type its id (see the list above) and press Add.
+
+The editor is drawn by a second small script, `hot-tip-settings.uc.js`, that Sine runs inside its settings page. If it
+does not run for any reason, plain checkboxes and text boxes show up instead and do the same job.
 
 ## Keyboard selection
 
@@ -77,19 +82,24 @@ Selecting or extending text with the keyboard (shift+arrows, ctrl+shift+arrows, 
 hidden while you do it. It appears about a quarter of a second after you let go of the last modifier key, and goes
 away again as soon as you extend the selection further. Ctrl/Cmd+A shows it straight away.
 
-## Summon key and re-summon key
+## Summon key and toggle key
 
-By default the tooltip appears whenever you select text. Two settings in the Tooltip section change that:
+By default the tooltip appears whenever you select text. Two settings under **When it appears** change that:
 
-- **Summon key**: hold this while selecting to show the tooltip, e.g. `alt`, `ctrl+shift` or `cmd`. Leave it empty to always
-  show it. A plain key works too (`z`, `space`), but modifiers are safer since a plain key also types into the page.
-- **Re-summon key**: press this to bring the tooltip back while text is **still selected**, for example after you
-  accidentally closed Glance. It defaults to **Same as summon**; type a different key (or combo) to use a separate one.
-  If the summon key is empty and the re-summon key is left as "Same as summon", there is nothing to press, so nothing
-  happens. Set a re-summon key explicitly if you want one while the tooltip always shows on selection.
-  Pressing the re-summon key while the tooltip is showing **dismisses** it, so it works as a toggle.
-  The re-summon key also **overrides the length limits**: a selection that is too long (or too short) never shows the
-  tooltip by itself, but pressing the re-summon key brings it up anyway.
+- **Summon key**: hold this while selecting to show the tooltip, e.g. `alt`, `ctrl+shift` or `cmd`. Leave it empty to
+  always show it. A plain key works too (`z`, `space`), but modifiers are safer since a plain key also types into the page.
+- **Toggle key**: **tap** it (press and let go, with nothing else in between) to turn Hot Tip off or on. It defaults to
+  **Same as summon**; type a different key or combo to use a separate one.
+  - Tooltip showing: the tap turns Hot Tip **off**. Selecting text shows nothing until you tap again.
+  - Off: the tap turns it **on**, and shows the tooltip if text is still selected.
+  - On, text selected but no tooltip (say you just closed Glance): the tap brings it back, whatever the length limits.
+  - On, nothing selected: the tap turns it off.
+
+  A short note says "Hot Tip off" or "Hot Tip on". The off state is shared by all windows and survives a restart.
+  Holding the summon key to select is not a tap, and neither is Cmd+C or Alt+Tab. A plain key typed into a text box is
+  ignored.
+  If the summon key is empty and the toggle key is left as "Same as summon", there is no toggle key, so set one.
+  On Windows, tapping Alt by itself can also open the menu bar; choose another key if that gets in the way.
 
 ## Install
 
@@ -107,13 +117,13 @@ Open the mod's settings on the Sine mods page. Changes apply instantly. Every se
 | Convert money into | `zen.hottip-text.targetCurrency` (its own namespace) | Auto |
 | Convert measurements into | `unitSystem` | Auto (0 = Auto, 1 = Metric, 2 = Imperial) |
 | Summon key | `zen.hottip-text.holdKey` (its own namespace) | empty = always show |
-| Re-summon key | `zen.hottip-text.recallKey` (its own namespace) | Same as summon |
+| Toggle key | `zen.hottip-text.recallKey` (its own namespace) | Same as summon |
 | Minimum selection length (characters) | `minLength` | 2 |
 | Maximum selection length (characters) | `maxLength` | 500 |
 | Open in a new tab if Glance is unavailable | `fallbackToTab` | on |
 | Hot Tips: Search, Copy | `pinSearch`, `pinCopy` | on |
 | Hot Tips: Select All, Translate, Look Up, Print, Private search, Cut, Paste, View Source, Screenshot | `pinSelectAll`, `pinTranslate`, `pinLookUp`, `pinPrint`, `pinPrivateSearch`, `pinCut`, `pinPaste`, `pinViewSource`, `pinScreenshot` | off |
-| Order of the Hot Tips | `zen.hottip-pins.order` (its own namespace; set by dragging in the list, or typed) | empty (usual order) |
+| Order of the Hot Tips | `zen.hottip-pins.order` (its own namespace; set by dragging in the editor) | empty (usual order) |
 | Other pinned item ids | `zen.hottip-pins.ids` (its own namespace) | empty |
 | Debug mode | `debug` | off |
 | Save the debug log to the Desktop | `logToFile` | on (needs debug) |

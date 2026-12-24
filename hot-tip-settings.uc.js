@@ -1,12 +1,13 @@
 // ==UserScript==
 // @name           Hot Tip settings
-// @description    Drag-to-reorder list for the Hot Tips, shown inside Hot Tip's page in Sine's settings.
+// @description    The Hot Tips editor (add, remove, drag to reorder) on Hot Tip's page in Sine's settings.
 // ==/UserScript==
 
-// Runs inside about:preferences (Sine's mod list). Hot Tip's settings page is built by Sine from preferences.json;
-// this script adds one thing Sine cannot draw itself: a list of the Hot Tips you switched on, with handles to drag
-// them into the order you want. The order is saved to zen.hottip-pins.order, the same text setting the tooltip
-// reads. If this script does not run, that text box stays visible and works on its own.
+// Runs inside about:preferences (Sine's mod list). Hot Tip's settings page is built by Sine from preferences.json,
+// which can only draw a flat run of checkboxes and text boxes. This script replaces the Hot Tips part of it with one
+// editor: the buttons on the tooltip (drag to reorder, remove), the ones you can add, and a box for any other
+// right-click item. It writes the same settings the tooltip reads. If this script does not run, Sine's own
+// checkboxes and text boxes stay visible and work on their own.
 (() => {
   "use strict";
   if (typeof window === "undefined" || !/^about:(preferences|settings)/.test(String(window.location && window.location.href))) return;
@@ -17,7 +18,7 @@
   const FLAG_ROOT = "zen.hottip.";
   const PINS_ROOT = "zen.hottip-pins.";
   const ORDER_PREF = PINS_ROOT + "order";
-  const ORDER_ELEMENT_ID = "zen-hottip-pins-order";
+  const IDS_PREF = PINS_ROOT + "ids";
   const LIST_ID = "hot-tip-order-list";
 
   // Same table as the tooltip script: quick-pick checkbox -> right-click menu item id.
@@ -79,6 +80,19 @@
     out.splice(Math.max(0, Math.min(out.length, to)), 0, x);
     return out;
   }
+  // Add an item. `entry` is a name ("select all") or a right-click item id. Returns the changes to make, or null
+  // if it is not usable: { flag } to tick a quick-pick, or { ids } for the new list of other ids.
+  function planAdd(entry, typedText, flagItems, aliases) {
+    const t = String(entry == null ? "" : entry).trim();
+    const name = t.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const byId = Object.keys(flagItems).find((k) => flagItems[k] === t);
+    const byName = Object.keys(flagItems).find((k) => flagItems[k] === (aliases && aliases[name]));
+    if (byId || byName) return { flag: byId || byName, id: flagItems[byId || byName] };
+    if (!/^[A-Za-z0-9_.:-]+$/.test(t)) return null;
+    const ids = parseIds(typedText);
+    if (!ids.includes(t)) ids.push(t);
+    return { ids: ids.join(", "), id: t };
+  }
   function labelFor(id) {
     if (LABELS[id]) return LABELS[id];
     const l = id.replace(/^context-/, "").replace(/[-_.:]+/g, " ").trim();
@@ -115,67 +129,165 @@
     return el;
   };
 
+  // Short names for the "add" chips, and a note for the ones that only work somewhere.
+  const CHIP_LABELS = { "context-searchselect-private": "Private search", "context-viewpartialsource-selection": "View source" };
+  const NOTES = {
+    "context-searchselect": "Default search engine, opens in Glance",
+    "context-cut": "Only in text fields",
+    "context-paste": "Only in text fields",
+  };
+
   const CSS = `
-    #${LIST_ID} { margin: 8px 0 4px 0; }
-    #${LIST_ID} .hot-tip-order-hint { opacity: 0.7; font-size: 0.9em; margin: 0 0 6px 2px; }
-    #${LIST_ID} .hot-tip-order-rows { display: flex; flex-direction: column; gap: 4px; }
-    #${LIST_ID} .hot-tip-order-row {
-      display: flex; align-items: center; gap: 10px; padding: 6px 10px; border-radius: 8px;
-      background: color-mix(in srgb, currentColor 8%, transparent);
-      border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
-      user-select: none;
+    #${LIST_ID} { display: flex; flex-direction: column; margin: 4px 0 8px 0; max-width: 460px; width: 100%; }
+    #${LIST_ID} .hot-tip-head { font-size: 0.8em; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; opacity: 0.6; margin: 10px 0 6px 2px; }
+    #${LIST_ID} .hot-tip-box {
+      border-radius: 10px; border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+      background: color-mix(in srgb, currentColor 5%, transparent); overflow: hidden;
     }
-    #${LIST_ID} .hot-tip-order-row[dragging] { opacity: 0.85; box-shadow: 0 4px 14px rgba(0,0,0,.35); position: relative; z-index: 2; }
-    #${LIST_ID} .hot-tip-order-handle {
-      cursor: grab; padding: 2px 6px; border-radius: 6px; font-size: 16px; line-height: 1; opacity: 0.75; touch-action: none;
+    #${LIST_ID} .hot-tip-order-row { display: flex; align-items: center; gap: 8px; padding: 5px 6px; user-select: none; }
+    #${LIST_ID} .hot-tip-order-row + .hot-tip-order-row { border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
+    #${LIST_ID} .hot-tip-order-row[dragging] { background: color-mix(in srgb, currentColor 14%, transparent); position: relative; z-index: 2; }
+    #${LIST_ID} .hot-tip-order-label { flex: 1; }
+    #${LIST_ID} .hot-tip-order-note { opacity: 0.55; font-size: 0.85em; margin-left: 8px; }
+    #${LIST_ID} .hot-tip-order-handle, #${LIST_ID} .hot-tip-remove {
+      display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 6px;
+      line-height: 1; opacity: 0.6;
     }
-    #${LIST_ID} .hot-tip-order-handle:hover, #${LIST_ID} .hot-tip-order-handle:focus-visible { opacity: 1; background: color-mix(in srgb, currentColor 14%, transparent); outline: none; }
+    #${LIST_ID} .hot-tip-order-handle { cursor: grab; font-size: 15px; touch-action: none; }
     #${LIST_ID} .hot-tip-order-row[dragging] .hot-tip-order-handle { cursor: grabbing; }
-    #${LIST_ID} .hot-tip-order-n { opacity: 0.55; min-width: 1.2em; text-align: right; font-variant-numeric: tabular-nums; }
-    #${LIST_ID} .hot-tip-order-empty { opacity: 0.6; padding: 4px 2px; }
+    #${LIST_ID} .hot-tip-remove { cursor: pointer; font-size: 16px; }
+    #${LIST_ID} .hot-tip-order-handle:hover, #${LIST_ID} .hot-tip-remove:hover,
+    #${LIST_ID} .hot-tip-order-handle:focus-visible, #${LIST_ID} .hot-tip-remove:focus-visible {
+      opacity: 1; background: color-mix(in srgb, currentColor 14%, transparent); outline: none;
+    }
+    #${LIST_ID} .hot-tip-order-empty { opacity: 0.6; padding: 10px 12px; }
+    #${LIST_ID} .hot-tip-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    #${LIST_ID} .hot-tip-chip {
+      cursor: pointer; padding: 4px 11px; border-radius: 999px; user-select: none;
+      border: 1px dashed color-mix(in srgb, currentColor 35%, transparent);
+    }
+    #${LIST_ID} .hot-tip-chip:hover, #${LIST_ID} .hot-tip-chip:focus-visible {
+      background: color-mix(in srgb, currentColor 12%, transparent); outline: none;
+    }
+    #${LIST_ID} .hot-tip-custom { display: flex; gap: 6px; margin-top: 10px; }
+    #${LIST_ID} .hot-tip-custom input {
+      flex: 1; min-width: 0; padding: 5px 9px; border-radius: 8px; font: inherit; color: inherit;
+      background: transparent; border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+    }
+    #${LIST_ID} .hot-tip-custom .hot-tip-chip { border-style: solid; border-radius: 8px; display: flex; align-items: center; }
+    #${LIST_ID} .hot-tip-error { font-size: 0.85em; margin: 4px 0 0 2px; color: #ff8f8f; }
   `;
 
-  let observed = null;
+  // A clickable element that also works from the keyboard. (Plain divs, so Sine's button styles stay out of it.)
+  function control(cls, text, label, onPress) {
+    const el = h("div", cls, text);
+    el.tabIndex = 0;
+    el.setAttribute("role", "button");
+    el.setAttribute("aria-label", label);
+    el.addEventListener("click", onPress);
+    el.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      onPress();
+    });
+    return el;
+  }
+
+  let saving = false;
+  function write(fn) {
+    saving = true;
+    try { fn(); } finally { saving = false; }
+  }
+
+  function add(entry) {
+    const plan = planAdd(entry, strPref(IDS_PREF), FLAG_ITEMS, aliases);
+    if (!plan) return false;
+    const before = items();
+    write(() => {
+      if (plan.flag) P.setBoolPref(FLAG_ROOT + plan.flag, true);
+      else P.setStringPref(IDS_PREF, plan.ids);
+      // New ones go on the end.
+      P.setStringPref(ORDER_PREF, [...before.filter((x) => x !== plan.id), plan.id].join(", "));
+    });
+    return true;
+  }
+
+  function remove(id) {
+    const rest = items().filter((x) => x !== id);
+    write(() => {
+      for (const [k, flagId] of Object.entries(FLAG_ITEMS)) if (flagId === id) P.setBoolPref(FLAG_ROOT + k, false);
+      const typed = parseIds(strPref(IDS_PREF));
+      if (typed.includes(id)) P.setStringPref(IDS_PREF, typed.filter((x) => x !== id).join(", "));
+      P.setStringPref(ORDER_PREF, rest.join(", "));
+    });
+  }
+
   function build(list) {
     list.textContent = "";
     const style = h("style");
     style.textContent = CSS;
     list.appendChild(style);
-    list.appendChild(h("div", "hot-tip-order-hint", "Drag the handle to reorder, left to right as shown on the tooltip. (Or focus a handle and press the up/down arrow keys.)"));
-    const rows = h("div", "hot-tip-order-rows");
-    list.appendChild(rows);
 
+    list.appendChild(h("div", "hot-tip-head", "On the tooltip \u00b7 drag to reorder"));
+    const rows = h("div", "hot-tip-box");
+    list.appendChild(rows);
     const ids = items();
-    if (!ids.length) rows.appendChild(h("div", "hot-tip-order-empty", "No Hot Tips are switched on."));
+    if (!ids.length) rows.appendChild(h("div", "hot-tip-order-empty", "Nothing yet. Add a button below."));
     for (const id of ids) {
       const row = h("div", "hot-tip-order-row");
       row.dataset.id = id;
       const handle = h("div", "hot-tip-order-handle", "\u2807");
       handle.tabIndex = 0;
       handle.setAttribute("role", "button");
-      handle.setAttribute("aria-label", "Move " + labelFor(id));
-      row.append(handle, h("span", "hot-tip-order-n", ""), h("span", "hot-tip-order-label", labelFor(id)));
+      handle.setAttribute("aria-label", "Move " + labelFor(id) + " (drag, or use the up and down arrow keys)");
+      const label = h("span", "hot-tip-order-label", labelFor(id));
+      if (NOTES[id]) label.appendChild(h("span", "hot-tip-order-note", NOTES[id]));
+      const x = control("hot-tip-remove", "\u00d7", "Remove " + labelFor(id), () => { remove(id); build(list); });
+      row.append(handle, label, x);
       rows.appendChild(row);
       wire(list, rows, row, handle);
     }
-    renumber(rows);
+
+    const off = Object.values(FLAG_ITEMS).filter((id) => !ids.includes(id));
+    list.appendChild(h("div", "hot-tip-head", "Add a button"));
+    const chips = h("div", "hot-tip-chips");
+    for (const id of off) {
+      const name = CHIP_LABELS[id] || labelFor(id);
+      const chip = control("hot-tip-chip", "+ " + name, "Add " + name, () => { add(id); build(list); });
+      chip.dataset.id = id;
+      if (NOTES[id]) chip.title = NOTES[id];
+      chips.appendChild(chip);
+    }
+    list.appendChild(chips);
+
+    const custom = h("div", "hot-tip-custom");
+    const input = h("input");
+    input.type = "text";
+    input.placeholder = "Other right-click item id, e.g. context-bookmarkpage";
+    input.setAttribute("aria-label", "Other right-click item id");
+    const error = h("div", "hot-tip-error", "");
+    const submit = () => {
+      if (!input.value.trim()) return;
+      if (!add(input.value)) {
+        error.textContent = "That is not an item id. Ids have no spaces, like context-savepage.";
+        return;
+      }
+      build(list);
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      submit();
+    });
+    custom.append(input, control("hot-tip-chip", "Add", "Add this item", submit));
+    list.append(custom, error);
   }
 
-  function renumber(rows) {
-    let n = 1;
-    for (const r of rows.querySelectorAll(".hot-tip-order-row")) r.querySelector(".hot-tip-order-n").textContent = String(n++);
-  }
   function rowIds(rows) {
     return Array.from(rows.querySelectorAll(".hot-tip-order-row")).map((r) => r.dataset.id);
   }
-  let saving = false;
   function save(rows) {
-    saving = true;
-    try {
-      P.setStringPref(ORDER_PREF, rowIds(rows).join(", "));
-    } finally {
-      saving = false;
-    }
+    write(() => P.setStringPref(ORDER_PREF, rowIds(rows).join(", ")));
   }
 
   function wire(list, rows, row, handle) {
@@ -193,7 +305,6 @@
         }
         if (before) { if (row.nextSibling !== before) rows.insertBefore(row, before); }
         else if (rows.lastElementChild !== row) rows.appendChild(row);
-        renumber(rows);
       };
       const done = () => {
         window.removeEventListener("pointermove", move, true);
@@ -217,33 +328,32 @@
       if (j < 0 || j >= ids.length) return;
       if (e.key === "ArrowUp") rows.insertBefore(row, row.previousElementSibling);
       else rows.insertBefore(row.nextElementSibling, row);
-      renumber(rows);
       save(rows);
       handle.focus();
     });
   }
 
+  // Sine's own controls for the same settings, hidden once the editor is in place.
+  const NATIVE_IDS = [...Object.keys(FLAG_ITEMS).map((k) => (FLAG_ROOT + k).replace(/\./g, "-")), ORDER_PREF.replace(/\./g, "-"), IDS_PREF.replace(/\./g, "-")];
+
   function mount() {
     const item = document.querySelector('.sineItem[mod-id="' + MOD_ID + '"]');
     const content = item && item.querySelector(".sineItemPreferenceDialogContent");
-    const orderEl = content && content.querySelector("#" + ORDER_ELEMENT_ID);
-    if (!orderEl) return;
+    const natives = content ? NATIVE_IDS.map((id) => content.querySelector("#" + id)).filter(Boolean) : [];
+    if (!natives.length) return;
     let list = content.querySelector("#" + LIST_ID);
     if (!list) {
       list = h("div");
       list.id = LIST_ID;
-      orderEl.parentNode.insertBefore(list, orderEl);
-      // The typed box is the fallback; with the list in place it would only confuse.
-      orderEl.style.display = "none";
+      natives[0].parentNode.insertBefore(list, natives[0]);
       build(list);
     }
-    if (observed !== list) {
-      observed = list;
-      refresh.list = list;
-    }
+    // Sine may add the rest of its controls after the first one; keep hiding them as they arrive.
+    for (const el of natives) if (el.style.display !== "none") el.style.display = "none";
+    refresh.list = list;
   }
 
-  // Keep the list in step with the checkboxes (and typed ids) on the same page.
+  // Keep the editor in step if the settings change elsewhere (about:config, another window).
   const refresh = () => {
     const list = refresh.list;
     if (!list || !list.isConnected || list.__dragging || saving) return;

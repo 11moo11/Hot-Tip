@@ -263,6 +263,55 @@
     return t;
   }
 
+  // The toggle key works on a *tap*: pressed and let go again quickly, with nothing else in between. That way it can
+  // be the same key as the summon key (which is held while dragging), and Cmd+C or Alt+Tab never flip anything.
+  // Self-contained because it is also copied into the page's frame script.
+  function makeTapDetector(now) {
+    const MOD_NAMES = { alt: "alt", control: "ctrl", meta: "meta", os: "meta", shift: "shift" };
+    let chord = null;
+    let pointerDown = false;
+    return {
+      down(e) {
+        if (e.repeat) return;
+        const key = String(e.key).toLowerCase();
+        if (!chord || now() - chord.at > 500) {
+          chord = { mods: { alt: false, ctrl: false, meta: false, shift: false }, keys: [], at: now(), spoiled: pointerDown };
+        }
+        chord.mods.alt = chord.mods.alt || !!e.altKey;
+        chord.mods.ctrl = chord.mods.ctrl || !!e.ctrlKey;
+        chord.mods.meta = chord.mods.meta || !!e.metaKey;
+        chord.mods.shift = chord.mods.shift || !!e.shiftKey;
+        if (MOD_NAMES[key]) chord.mods[MOD_NAMES[key]] = true;
+        else if (!chord.keys.includes(key)) chord.keys.push(key);
+      },
+      // The first release ends the tap; returns { mods, keys, since } if it was a clean one, else null.
+      up() {
+        const c = chord;
+        chord = null;
+        if (!c || c.spoiled || now() - c.at > 500) return null;
+        return { mods: c.mods, keys: c.keys, since: now() - c.at };
+      },
+      press() { pointerDown = true; if (chord) chord.spoiled = true; },
+      release() { pointerDown = false; if (chord) chord.spoiled = true; },
+      spoil() { if (chord) chord.spoiled = true; },
+      reset() { chord = null; pointerDown = false; }
+    };
+  }
+
+  // Unlike the summon key, a tap has to be exactly the binding: nothing missing and nothing extra.
+  function tapMatches(binding, chord) {
+    for (const name of Object.keys(binding.mods)) if (binding.mods[name] !== !!chord.mods[name]) return false;
+    return binding.keys.length === chord.keys.length && binding.keys.every((k) => chord.keys.includes(k));
+  }
+
+  // What a tap of the toggle key does. off: Hot Tip is switched off; up: the tooltip is on screen (or was until this
+  // very key press); hasSelection: the page has text selected.
+  function toggleAction(off, up, hasSelection) {
+    if (off) return "on";
+    if (up) return "off";
+    return hasSelection ? "show" : "off";
+  }
+
   // Button text for a pinned id: a label saved at pin time, else a known name, else made from the id.
   function labelFor(id, saved) {
     let l = (saved && saved[id]) || KNOWN_LABELS[id];
@@ -586,7 +635,7 @@
   // Page events (mouseup, keyup, scroll) are not visible to chrome code, so a small frame script runs inside each
   // tab's content process and reports the selection back. This function is stringified, so it must not use
   // anything from the surrounding scope. `content`, `addEventListener` and `sendAsyncMessage` are frame-script globals.
-  function frameScript() {
+  function frameScript(createTap) {
     const MSG_SEL = "hottip:selection";
     const MSG_CLEAR = "hottip:clear";
     let shown = false;
@@ -723,7 +772,7 @@
     }
 
     // extra: { mods, delay } for a gesture that ended later than this event (keyboard selection).
-    function report(e, summon, extra) {
+    function report(e, extra) {
       if (timer) content.clearTimeout(timer);
       const mods = (extra && extra.mods) || { alt: !!e.altKey, ctrl: !!e.ctrlKey, meta: !!e.metaKey, shift: !!e.shiftKey };
       const keys = Array.from(held);
@@ -738,9 +787,8 @@
           shown = true;
           info.mods = mods;
           info.keys = keys;
-          info.summon = !!summon; // true: a key press, not a selection gesture
           sendAsyncMessage(MSG_SEL, info);
-        } else if (shown && !summon) {
+        } else if (shown) {
           shown = false;
           sendAsyncMessage(MSG_CLEAR);
         }
@@ -783,23 +831,36 @@
     addEventListener("keyup", (e) => { held.delete(String(e.key).toLowerCase()); }, true);
     addEventListener("blur", () => held.clear(), true);
 
-    // The browser window asks for the current selection again (the re-summon key was pressed while focus is outside
-    // the page, e.g. after Glance closed). Reply as a key-triggered report using the key state it sends.
+    // Toggle key taps. The browser window decides whether the tap is the toggle key; it just needs to know what was
+    // tapped and what is selected.
+    const tap = createTap(() => Date.now());
+    function sendTap(chord, editable, win) {
+      let info = null;
+      try { if (win) info = read(win); } catch (err) {}
+      if (!info) { try { info = read(content); } catch (err) {} }
+      if (info) shown = true;
+      sendAsyncMessage("hottip:tap", { chord, editable: !!editable, sel: info });
+    }
+    function isEditable(e) {
+      const el = e.composedTarget || e.originalTarget || e.target;
+      return !!el && (el.localName === "input" || el.localName === "textarea" || !!el.isContentEditable);
+    }
+    // The key was tapped while focus is in the browser window (right after Glance closes, for instance).
     addMessageListener("hottip:recall", (msg) => {
       try {
-        let info = null;
-        if (ctx && ctx.win) {
-          try { info = read(ctx.win); } catch (err) {}
-        }
-        if (!info) info = read(content);
-        if (!info) return;
-        shown = true;
-        info.mods = (msg.data && msg.data.mods) || {};
-        info.keys = (msg.data && msg.data.keys) || [];
-        info.summon = true;
-        sendAsyncMessage(MSG_SEL, info);
+        const d = msg.data || {};
+        sendTap(d.chord, d.editable, ctx && ctx.win);
       } catch (err) {}
     });
+    addEventListener("keydown", (e) => { tap.down(e); }, true);
+    addEventListener("keyup", (e) => {
+      const chord = tap.up();
+      if (chord) sendTap(chord, isEditable(e), winOf(e));
+    }, true);
+    addEventListener("mousedown", () => tap.press(), true);
+    addEventListener("mouseup", () => tap.release(), true);
+    addEventListener("wheel", () => tap.spoil(), { capture: true, passive: true });
+    addEventListener("blur", () => tap.reset(), true);
 
     const KB_SETTLE_MS = 250;
     const MODS = ["Shift", "Control", "Alt", "Meta", "OS", "CapsLock"];
@@ -815,7 +876,7 @@
         if (kbMods && !MOD_KEYS.some((m) => held.has(m))) {
           const mods = kbMods;
           kbMods = null;
-          report(e, false, { mods, delay: KB_SETTLE_MS });
+          report(e, { mods, delay: KB_SETTLE_MS });
         }
         return;
       }
@@ -833,8 +894,6 @@
     addEventListener("mousedown", clear, true);
     // A real key (not a lone modifier) hides the tooltip: typing, and each step of a keyboard selection.
     addEventListener("keydown", (e) => { if (!MODS.includes(e.key)) { const km = kbMods; clear(); kbMods = km && e.shiftKey ? km : null; } }, true);
-    // A key press with text still selected: the browser decides whether it is the re-summon key.
-    addEventListener("keydown", (e) => { if (!e.repeat) report(e, true); }, true);
     addEventListener("scroll", clear, true);
     addEventListener("wheel", clear, { capture: true, passive: true });
     addEventListener("pagehide", clear, true);
@@ -1034,10 +1093,38 @@
     log("show: " + text.length + " chars at " + Math.round(p.left) + "," + Math.round(p.top) + (p.below ? " (below)" : ""));
   }
 
-  function summonText() { return strPref("holdKey", "", TEXT_ROOT); }
-  function recallText() { return resolveRecall(strPref("recallKey", "Same as summon", TEXT_ROOT), summonText()); }
+  // A short note near the bottom of the page, so switching Hot Tip off or on is never silent.
+  let toastEl = null;
+  let toastTimer = null;
+  function toast(text, browser) {
+    if (!toastEl || !toastEl.isConnected) {
+      toastEl = h("div", null, { id: "hot-tip-toast", role: "status" });
+      document.documentElement.appendChild(toastEl);
+    }
+    const br = browser.getBoundingClientRect();
+    toastEl.textContent = text;
+    toastEl.style.left = (br.left + br.right) / 2 + "px";
+    toastEl.style.top = br.bottom - 64 + "px";
+    toastEl.setAttribute("hot-tip-visible", "");
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.removeAttribute("hot-tip-visible"), 1400);
+  }
 
-  let lastSummonAt = 0;
+  function summonText() { return strPref("holdKey", "", TEXT_ROOT); }
+  // The toggle key ("recallKey": it began life as the re-summon key). "Same as summon" means the summon key.
+  function toggleText() { return resolveRecall(strPref("recallKey", "Same as summon", TEXT_ROOT), summonText()); }
+
+  // Switched off by the toggle key. Shared by all windows and kept across restarts. With no toggle key configured
+  // there would be no way back, so then it does not count.
+  const OFF_PREF = "zen.hottip-state.off";
+  function isOff() {
+    if (isEmptyBinding(parseBinding(toggleText()))) return false;
+    try { return P.getBoolPref(OFF_PREF, false); } catch (e) { return false; }
+  }
+  function setOff(off) {
+    try { P.setBoolPref(OFF_PREF, off); } catch (e) { log("could not save the on/off state: " + e, true); }
+  }
+
   const lastClear = { at: 0, wasVisible: false };
   function markCleared() {
     lastClear.at = Date.now();
@@ -1048,31 +1135,16 @@
     if (msg.target !== gBrowser.selectedBrowser) return; // background tab
     const d = msg.data || {};
     const { text, rect } = d;
-    if (d.summon) {
-      // A key press with text already selected: only the re-summon key brings the tooltip back.
-      const rb = parseBinding(recallText());
-      if (isEmptyBinding(rb) || !bindingMatches(rb, d)) return;
-      // One physical key press can arrive twice (once from the page's frame script, once relayed to the browser
-      // window), which would show the tooltip and then dismiss it straight away. Handle only the first.
-      const now = Date.now();
-      if (now - lastSummonAt < 300) return;
-      lastSummonAt = now;
-      // Pressed while the tooltip is up: dismiss it. (A plain key also clears the page selection state first, which
-      // hides the tooltip a few ms before this arrives; markCleared remembers that it was up.)
-      if ((tip && tip.hasAttribute("hot-tip-visible")) || (lastClear.wasVisible && Date.now() - lastClear.at < 400)) {
-        lastClear.wasVisible = false;
-        log("dismissed by the re-summon key");
-        hideTip("re-summon key pressed while shown");
-        return;
-      }
-      log("re-summoned by key (" + recallText() + ")");
-    } else if (!bindingMatches(parseBinding(summonText()), d)) {
+    if (isOff()) {
+      hideTip("Hot Tip is switched off");
+      return;
+    }
+    if (!bindingMatches(parseBinding(summonText()), d)) {
       log("skip: the summon key (" + summonText() + ") was not held");
       hideTip("summon key not held");
       return;
     }
-    // The re-summon key is an override: it shows the tooltip whatever the length (any text at all).
-    if (!d.summon ? !isShowable(text, pref("minLength"), pref("maxLength")) : !cleanQuery(text)) {
+    if (!isShowable(text, pref("minLength"), pref("maxLength"))) {
       log("skip: selection of " + cleanQuery(text).length + " chars is outside " + pref("minLength") + ".." + pref("maxLength"));
       hideTip("not showable");
       return;
@@ -1080,32 +1152,61 @@
     showTip(text, rect, msg.target);
   }
 
-  // The re-summon key pressed while focus is in the browser window rather than the page (right after Glance closes,
-  // for instance). Tracks held keys itself, then asks the page to report its current selection.
-  const heldKeys = new Set();
-  function onChromeKeydown(e) {
-    heldKeys.add(String(e.key).toLowerCase());
-    if (e.repeat) return;
-    // A key typed into the web page is already handled by the page's frame script; only handle keys with focus
-    // elsewhere in the browser window (toolbar, a closed Glance, ...).
-    const tg = e.target;
-    if (tg && tg.localName === "browser") return;
-    const b = parseBinding(recallText());
-    if (isEmptyBinding(b)) return;
-    const state = {
-      mods: { alt: !!e.altKey, ctrl: !!e.ctrlKey, meta: !!e.metaKey, shift: !!e.shiftKey },
-      keys: Array.from(heldKeys)
-    };
-    if (!bindingMatches(b, state)) return;
-    if (tip && tip.hasAttribute("hot-tip-visible")) {
-      log("dismissed by the re-summon key (browser window)");
-      hideTip("re-summon key pressed while shown");
+  let lastTapAt = 0;
+  function onTap(msg) {
+    if (msg.target !== gBrowser.selectedBrowser) return;
+    const d = msg.data || {};
+    if (!d.chord) return;
+    const b = parseBinding(toggleText());
+    if (isEmptyBinding(b) || !tapMatches(b, d.chord)) return;
+    // A plain key (no Alt/Ctrl/Cmd) typed into a text box is typing, not a command.
+    if (d.editable && b.keys.length && !(b.mods.alt || b.mods.ctrl || b.mods.meta)) return;
+    // One physical tap can arrive twice (from the page and relayed to the browser window); handle only the first.
+    const now = Date.now();
+    if (now - lastTapAt < 300) return;
+    lastTapAt = now;
+
+    // A plain key hides the tooltip on the way down; that still counts as "it was showing".
+    const visible = !!(tip && tip.hasAttribute("hot-tip-visible"));
+    const justCleared = lastClear.wasVisible && lastClear.at >= now - (d.chord.since || 0) - 100;
+    lastClear.wasVisible = false;
+    const hasSelection = !!(d.sel && cleanQuery(d.sel.text));
+    const action = toggleAction(isOff(), visible || justCleared, hasSelection);
+    log("toggle key: " + action);
+    if (action === "off") {
+      setOff(true);
+      hideTip("turned off by the toggle key");
+      toast("Hot Tip off", msg.target);
       return;
     }
-    const mm = gBrowser.selectedBrowser && gBrowser.selectedBrowser.messageManager;
-    if (!mm) return;
-    log("re-summon key pressed in the browser window; asking the page for its selection");
-    mm.sendAsyncMessage("hottip:recall", state);
+    if (action === "on") setOff(false);
+    // Asked for by key, so the length limits do not apply.
+    if (hasSelection) showTip(d.sel.text, d.sel.rect, msg.target);
+    else toast("Hot Tip on", msg.target);
+  }
+
+  // Taps while focus is in the browser window rather than the page. Keys typed into the page are left to the page's
+  // frame script.
+  const chromeTap = makeTapDetector(() => Date.now());
+  function onChromeKeydown(e) {
+    if (e.target && e.target.localName === "browser") return;
+    chromeTap.down(e);
+  }
+  function onChromeKeyup(e) {
+    if (e.target && e.target.localName === "browser") return;
+    const chord = chromeTap.up();
+    if (!chord) return;
+    const b = parseBinding(toggleText());
+    if (isEmptyBinding(b) || !tapMatches(b, chord)) return;
+    const el = e.composedTarget || e.originalTarget || e.target;
+    const editable = !!el && (el.localName === "input" || el.localName === "textarea" || !!el.isContentEditable);
+    const browser = gBrowser.selectedBrowser;
+    const mm = browser && browser.messageManager;
+    if (!mm) {
+      onTap({ target: browser, data: { chord, editable, sel: null } });
+      return;
+    }
+    mm.sendAsyncMessage("hottip:recall", { chord, editable });
   }
 
   function onClear(msg) {
@@ -1309,10 +1410,11 @@
     if (window.__hotTipLoaded) return;
     window.__hotTipLoaded = true;
 
-    const src = "if (!this.__hotTip) { this.__hotTip = true; (" + frameScript.toString() + ")(); }";
+    const src = "if (!this.__hotTip) { this.__hotTip = true; (" + frameScript.toString() + ")(" + makeTapDetector.toString() + "); }";
     const url = "data:application/javascript;charset=utf-8," + encodeURIComponent(src);
     window.messageManager.addMessageListener("hottip:selection", onSelection);
     window.messageManager.addMessageListener("hottip:clear", onClear);
+    window.messageManager.addMessageListener("hottip:tap", onTap);
     window.messageManager.addMessageListener("hottip:ctxfail", (msg) => {
       if (pendingRun && msg.target === gBrowser.selectedBrowser) {
         pendingRun.finish(false, "page could not open a context menu: " + ((msg.data && msg.data.why) || "unknown"));
@@ -1331,12 +1433,15 @@
     }, true);
     window.addEventListener("keydown", (e) => { if (e.key === "Escape") hideTip("escape"); }, true);
     window.addEventListener("keydown", onChromeKeydown, true);
-    window.addEventListener("keyup", (e) => heldKeys.delete(String(e.key).toLowerCase()), true);
-    window.addEventListener("blur", () => heldKeys.clear());
+    window.addEventListener("keyup", onChromeKeyup, true);
+    window.addEventListener("mousedown", () => chromeTap.press(), true);
+    window.addEventListener("mouseup", () => chromeTap.release(), true);
+    window.addEventListener("blur", () => chromeTap.reset());
     window.addEventListener("unload", () => {
       try {
         window.messageManager.removeMessageListener("hottip:selection", onSelection);
         window.messageManager.removeMessageListener("hottip:clear", onClear);
+        window.messageManager.removeMessageListener("hottip:tap", onTap);
       } catch (e) {}
     }, { once: true });
 

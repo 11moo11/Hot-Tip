@@ -7,7 +7,7 @@ const grab = (src) => src.slice(src.indexOf("// <logic>"), src.indexOf("// </log
 let failed = 0;
 const ok = (l, c) => { console.log((c ? "PASS" : "FAIL") + "  " + l); if (!c) failed++; };
 
-const S = new Function("LABELS", grab(read("hot-tip-settings.uc.js")) + "\nreturn { parseIds, orderPins, currentOrder, moveItem, labelFor };")({ "context-copy": "Copy" });
+const S = new Function("LABELS", grab(read("hot-tip-settings.uc.js")) + "\nreturn { parseIds, orderPins, currentOrder, moveItem, planAdd, labelFor };")({ "context-copy": "Copy" });
 const M = new Function("clamp", grab(read("hot-tip.uc.js")) + "\nreturn { parseIds, pinnedList, orderPins };")((v) => v);
 
 const AL = { search: "context-searchselect", copy: "context-copy", selectall: "context-selectall" };
@@ -18,6 +18,11 @@ for (const c of cases) {
   const theirs = M.orderPins(M.pinnedList(flags, "context-cut"), c, AL).join("|");
   ok("settings list agrees with the tooltip for order text '" + c + "'", mine === theirs);
 }
+const FI = { pinSearch: "context-searchselect", pinCopy: "context-copy", pinSelectAll: "context-selectall" };
+ok("add by name ticks the quick pick", S.planAdd("Select All", "", FI, AL).flag === "pinSelectAll");
+ok("add by a quick pick's id ticks it too", S.planAdd("context-copy", "", FI, AL).flag === "pinCopy");
+ok("add another id to the list once", S.planAdd("context-savepage", "context-cut", FI, AL).ids === "context-cut, context-savepage" && S.planAdd("context-cut", "context-cut", FI, AL).ids === "context-cut");
+ok("something that is not an id is refused", S.planAdd("not an id!", "", FI, AL) === null && S.planAdd("  ", "", FI, AL) === null);
 ok("moveItem moves down", S.moveItem(["a", "b", "c"], 0, 2).join("") === "bca");
 ok("moveItem moves up", S.moveItem(["a", "b", "c"], 2, 0).join("") === "cab");
 ok("moveItem out of range is a no-op", S.moveItem(["a", "b"], 5, 0).join("") === "ab");

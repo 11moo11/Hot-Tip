@@ -2,15 +2,18 @@
 const fs = require("fs");
 const path = require("path");
 const src = fs.readFileSync(path.join(__dirname, "..", "hot-tip.uc.js"), "utf8");
-const a = src.indexOf("function frameScript()");
+const a = src.indexOf("function frameScript(createTap)");
 const b = src.indexOf("// ---- The mod");
 const fnSrc = src.slice(a, b);
+const logic = src.slice(src.indexOf("// <logic>"), src.indexOf("// </logic>"));
+const makeTapDetector = new Function("clamp", logic + "\nreturn makeTapDetector;")((v) => v);
 
 let failed = 0;
 const ok = (l, c) => { console.log((c ? "PASS" : "FAIL") + "  " + l); if (!c) failed++; };
 
 function run(scenario) {
   const sent = [];
+  const taps = []; // toggle-key taps are kept apart from the selection messages
   const handlers = {};
   const listeners = {};
   const timers = [];
@@ -22,15 +25,15 @@ function run(scenario) {
   win.top = win; win.document = scenario.doc || { activeElement: null };
   const g = {
     content: win,
-    sendAsyncMessage: (n, d) => sent.push([n, d]),
+    sendAsyncMessage: (n, d) => (n === "hottip:tap" ? taps : sent).push([n, d]),
     addEventListener: (n, f) => { (handlers[n] = handlers[n] || []).push(f); },
     addMessageListener: (n, f) => { listeners[n] = f; },
   };
-  new Function("content", "sendAsyncMessage", "addEventListener", "addMessageListener", fnSrc + "\nframeScript();")(
-    g.content, g.sendAsyncMessage, g.addEventListener, g.addMessageListener);
+  new Function("content", "sendAsyncMessage", "addEventListener", "addMessageListener", "createTap", fnSrc + "\nframeScript(createTap);")(
+    g.content, g.sendAsyncMessage, g.addEventListener, g.addMessageListener, makeTapDetector);
   const fire = (name, ev) => { for (const fn of handlers[name]) fn(Object.assign({ target: { ownerGlobal: win } }, ev)); };
   const flush = () => { while (timers.length) { const f = timers.shift(); if (f) f(); } };
-  return { sent, fire, flush, win, listeners };
+  return { sent, taps, fire, flush, win, listeners };
 }
 
 const sel = (text, r) => ({
@@ -73,6 +76,7 @@ t = run({ doc: { activeElement: pw }, win: { getSelection: () => sel("secret", {
 t.fire("mouseup", { button: 0 }); t.flush();
 ok("password field selection is never reported", t.sent.length === 0);
 
+const shows = (x) => x.sent.filter((m) => m[0] === "hottip:selection").length;
 // 7. keyboard selection: hidden while modifiers are held, shown after the last one is released
 t = run({ win: { getSelection: () => sel("kb", { x: 1, y: 1, w: 5, h: 5 }) } });
 t.fire("keydown", { key: "Control", ctrlKey: true });
@@ -81,18 +85,19 @@ t.fire("keydown", { key: "ArrowRight", ctrlKey: true, shiftKey: true });
 t.fire("keyup", { key: "ArrowRight", ctrlKey: true, shiftKey: true }); t.flush();
 t.fire("keydown", { key: "ArrowRight", ctrlKey: true, shiftKey: true });
 t.fire("keyup", { key: "ArrowRight", ctrlKey: true, shiftKey: true }); t.flush();
-ok("ctrl+shift+arrows never report while the modifiers are held", t.sent.length === 0);
+ok("ctrl+shift+arrows never report while the modifiers are held", shows(t) === 0);
 t.fire("keyup", { key: "Control", shiftKey: true }); t.flush();
-ok("still held: shift", t.sent.length === 0);
+ok("still held: shift", shows(t) === 0);
 t.fire("keyup", { key: "Shift" }); t.flush();
-ok("last modifier released: the tooltip appears", t.sent.length === 1 && t.sent[0][0] === "hottip:selection");
-ok("with the modifiers used during the gesture", t.sent[0][1].mods.ctrl === true && t.sent[0][1].mods.shift === true);
+ok("last modifier released: the tooltip appears", shows(t) === 1);
+const first = t.sent.find((m) => m[0] === "hottip:selection");
+ok("with the modifiers used during the gesture", first[1].mods.ctrl === true && first[1].mods.shift === true);
+let before = t.sent.length;
 t.fire("keydown", { key: "Shift", shiftKey: true });
-ok("pressing Shift alone does not clear", t.sent.length === 1);
+ok("pressing Shift alone does not clear", t.sent.length === before);
 t.fire("keydown", { key: "x" });
-ok("typing a character clears", t.sent.length === 2 && t.sent[1][0] === "hottip:clear");
+ok("typing a character clears", t.sent.length === before + 1 && t.sent[before][0] === "hottip:clear");
 
-const shows = (x) => x.sent.filter((m) => m[0] === "hottip:selection" && !m[1].summon).length;
 // 7b. extending again hides it; a new key press during the settle delay cancels the pending show
 t = run({ win: { getSelection: () => sel("kb", { x: 1, y: 1, w: 5, h: 5 }) } });
 t.fire("keydown", { key: "Shift", shiftKey: true });
@@ -158,30 +163,45 @@ ok("mousedown cancels a pending report", t.sent.length === 2);
   ok("losing focus forgets held keys", d3.keys.length === 0);
 }
 
-// 11. key presses with text selected are reported as summon attempts
-{
-  t = run({ win: { getSelection: () => sel("still selected", { x: 1, y: 1, w: 5, h: 5 }) } });
-  t.fire("keydown", { key: "Alt", altKey: true }); t.flush();
-  const m = t.sent.filter((x) => x[0] === "hottip:selection");
-  ok("a key press with a selection sends a summon report", m.length === 1 && m[0][1].summon === true && m[0][1].mods.alt === true);
-  t.fire("keydown", { key: "Alt", altKey: true, repeat: true }); t.flush();
-  ok("auto-repeat does not resend", t.sent.filter((x) => x[0] === "hottip:selection").length === 1);
-  const t2 = run({ win: { getSelection: () => ({ isCollapsed: true, rangeCount: 0 }) } });
-  t2.fire("keydown", { key: "Alt", altKey: true }); t2.flush();
-  ok("a key press with no selection sends nothing", t2.sent.length === 0);
-  t.fire("mouseup", { button: 0 }); t.flush();
-  ok("a normal selection report is not marked as a summon", t.sent.filter((x) => x[0] === "hottip:selection").pop()[1].summon === false);
-}
-
 // 12. the browser window asks for the selection again
 {
+  // a tap sent back from the browser window gets the current selection
   t = run({ win: { getSelection: () => sel("recalled", { x: 4, y: 4, w: 8, h: 8 }) } });
-  t.listeners["hottip:recall"]({ data: { mods: { alt: true }, keys: ["x"] } });
-  const r = t.sent.find((x) => x[0] === "hottip:selection");
-  ok("recall replies with the selection and the key state it was given", r && r[1].text === "recalled" && r[1].summon === true && r[1].mods.alt === true && r[1].keys[0] === "x");
+  t.listeners["hottip:recall"]({ data: { chord: { mods: { alt: true }, keys: ["alt"] }, editable: false } });
+  ok("recall replies with the tap and the selection", t.taps.length === 1 && t.taps[0][1].sel.text === "recalled" && t.taps[0][1].chord.mods.alt === true);
   const t3 = run({ win: { getSelection: () => ({ isCollapsed: true, rangeCount: 0 }) } });
-  t3.listeners["hottip:recall"]({ data: {} });
-  ok("recall with nothing selected stays silent", t3.sent.length === 0);
+  t3.listeners["hottip:recall"]({ data: { chord: { mods: {}, keys: [] } } });
+  ok("recall with nothing selected still answers, with no selection", t3.taps.length === 1 && t3.taps[0][1].sel === null);
+}
+
+// toggle-key taps from the page
+{
+  const make = () => run({ win: { getSelection: () => sel("tap", { x: 1, y: 1, w: 5, h: 5 }) } });
+  t = make();
+  t.fire("keydown", { key: "Alt", altKey: true });
+  t.fire("keyup", { key: "Alt" });
+  ok("a quick press and release is sent as a tap", t.taps.length === 1 && t.taps[0][1].chord.mods.alt === true && t.taps[0][1].sel.text === "tap");
+  t = make();
+  t.fire("keydown", { key: "Alt", altKey: true });
+  t.fire("mousedown", { button: 0 });
+  t.fire("mouseup", { button: 0, altKey: true });
+  t.fire("keyup", { key: "Alt" });
+  ok("holding the key while dragging is not a tap", t.taps.length === 0);
+  t = make();
+  t.fire("mousedown", { button: 0 });
+  t.fire("keydown", { key: "Alt", altKey: true });
+  t.fire("mouseup", { button: 0, altKey: true });
+  t.fire("keyup", { key: "Alt" });
+  ok("pressing it mid-drag is not a tap either", t.taps.length === 0);
+  t = make();
+  t.fire("keydown", { key: "Alt", altKey: true });
+  t.fire("blur", {});
+  t.fire("keyup", { key: "Alt" });
+  ok("Alt+Tab away is not a tap", t.taps.length === 0);
+  t = make();
+  t.fire("keydown", { key: "z" });
+  t.fire("keyup", { key: "z", target: { localName: "input", ownerGlobal: t.win } });
+  ok("typing in a text box is flagged as such", t.taps.length === 1 && t.taps[0][1].editable === true);
 }
 
 // 13. the tooltip points at the mean of the selected text, not the range's bounding box

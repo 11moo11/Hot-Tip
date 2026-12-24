@@ -86,3 +86,25 @@
   font-variant-numeric: tabular-nums;
   color: #cfe6ff;
 }
+
+/* "Hot Tip off" / "Hot Tip on" note after using the toggle key. */
+#hot-tip-toast {
+  position: fixed;
+  z-index: 2147483647;
+  transform: translate(-50%, 4px);
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: rgba(40, 40, 44, 0.97);
+  color: #f2f2f5;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  font: 13px/1 system-ui, sans-serif;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+#hot-tip-toast[hot-tip-visible] {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}

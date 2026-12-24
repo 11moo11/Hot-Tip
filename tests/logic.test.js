@@ -4,7 +4,7 @@ const fs = require("fs");
 const path = require("path");
 
 const root = path.join(__dirname, "..");
-const scriptFile = fs.readdirSync(root).find((f) => f.endsWith(".uc.js"));
+const scriptFile = "hot-tip.uc.js";
 const src = fs.readFileSync(path.join(root, scriptFile), "utf8");
 
 function block(name) {
